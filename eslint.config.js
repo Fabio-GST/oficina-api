@@ -25,6 +25,14 @@ export default configApp(
   },
   {
     /**
+     * Nos testes, `(await app.container.make(X)).executar()` é a forma direta de
+     * resolver e usar um caso de uso; a regra existe para o código de produção.
+     */
+    files: ['tests/**/*.ts', 'e2e/**/*.ts'],
+    rules: { '@unicorn/no-await-expression-member': 'off' },
+  },
+  {
+    /**
      * Guardas de arquitetura (Clean Architecture): a regra de dependência é
      * verificada pelo lint. Os elementos são as camadas de cada módulo; a
      * captura `modulo` restringe imports ao próprio bounded context — o acesso

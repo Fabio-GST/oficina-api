@@ -13,6 +13,13 @@ FROM base AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# A especificação OpenAPI é extraída das anotações dos controllers (.ts), que não
+# existem na imagem final: é gerada aqui e segue no build como swagger.json.
+# As variáveis são só para o framework iniciar; nenhuma vai para a imagem.
+RUN NODE_ENV=development PORT=3333 HOST=localhost LOG_LEVEL=silent \
+    APP_KEY=chave-usada-apenas-durante-o-build JWT_SECRET=nao-usado-no-build \
+    DB_HOST=localhost DB_PORT=3306 DB_USER=build DB_DATABASE=build \
+    npm run docs:gerar
 RUN node ace build
 
 # --- Imagem de produção ---
@@ -27,9 +34,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=build --chown=node:node /app/build ./
-# Spec OpenAPI versionada: em producao o adonis-autoswagger le swagger.json pre-gerado
-# em vez de montar a spec a cada requisicao (sem ele, /swagger responde 500).
-COPY --from=build --chown=node:node /app/docs/openapi.json ./swagger.json
 
 # Processo sem privilégios (o usuário "node" já existe na imagem oficial).
 USER node

@@ -1,0 +1,20 @@
+# O OS Service atende a raiz: `/work-orders`, `/customers`, `/vehicles`, `/auth`,
+# `/me`, `/docs`... O Traefik escolhe o prefixo mais longo, então `/billing` e
+# `/execucao` continuam indo para os Ingress dos outros serviços. Não define
+# `ingressClassName` de propósito — cada namespace tem o seu Traefik, que só
+# atende os Ingress do próprio namespace que não declaram classe.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: oficina-api
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: oficina-api
+                port:
+                  name: http

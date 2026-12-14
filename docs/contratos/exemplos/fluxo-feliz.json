@@ -1,0 +1,310 @@
+[
+  {
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "tipo": "OrdemServicoAberta",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "ocorridoEm": "2026-12-14T12:01:00.000Z",
+    "dados": {
+      "clienteId": "a0000000-0000-4000-8000-000000000910",
+      "veiculoId": "a0000000-0000-4000-8000-000000000911"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000002",
+    "tipo": "IniciarDiagnostico",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000001",
+    "ocorridoEm": "2026-12-14T12:02:00.000Z",
+    "dados": {
+      "revisao": 1,
+      "prioridade": "NORMAL",
+      "descricaoDoProblema": "Ruído ao frear",
+      "veiculo": {
+        "placa": "ABC1D23",
+        "marca": "Fiat",
+        "modelo": "Argo",
+        "ano": 2022
+      }
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000003",
+    "tipo": "DiagnosticoIniciado",
+    "versao": 1,
+    "origem": "execucao",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000002",
+    "ocorridoEm": "2026-12-14T12:03:00.000Z",
+    "dados": {
+      "revisao": 1
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000004",
+    "tipo": "StatusDaOrdemServicoAlterado",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000003",
+    "ocorridoEm": "2026-12-14T12:04:00.000Z",
+    "dados": {
+      "statusAnterior": "RECEBIDA",
+      "statusAtual": "EM_DIAGNOSTICO"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000005",
+    "tipo": "DiagnosticoConcluido",
+    "versao": 1,
+    "origem": "execucao",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000004",
+    "ocorridoEm": "2026-12-14T12:05:00.000Z",
+    "dados": {
+      "revisao": 1,
+      "itens": [
+        {
+          "tipo": "SERVICO",
+          "referenciaId": "a0000000-0000-4000-8000-000000000930",
+          "descricao": "Troca de pastilhas de freio",
+          "precoUnitarioCentavos": 18000,
+          "quantidade": 1
+        },
+        {
+          "tipo": "PECA",
+          "referenciaId": "a0000000-0000-4000-8000-000000000931",
+          "descricao": "Jogo de pastilhas dianteiras",
+          "precoUnitarioCentavos": 12990,
+          "quantidade": 2
+        }
+      ],
+      "observacoes": "Pastilhas dianteiras no limite"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000006",
+    "tipo": "GerarOrcamento",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000005",
+    "ocorridoEm": "2026-12-14T12:06:00.000Z",
+    "dados": {
+      "revisao": 1,
+      "cliente": {
+        "id": "a0000000-0000-4000-8000-000000000910",
+        "nome": "Maria Souza",
+        "email": "maria@example.com"
+      },
+      "itens": [
+        {
+          "tipo": "SERVICO",
+          "referenciaId": "a0000000-0000-4000-8000-000000000930",
+          "descricao": "Troca de pastilhas de freio",
+          "precoUnitarioCentavos": 18000,
+          "quantidade": 1
+        },
+        {
+          "tipo": "PECA",
+          "referenciaId": "a0000000-0000-4000-8000-000000000931",
+          "descricao": "Jogo de pastilhas dianteiras",
+          "precoUnitarioCentavos": 12990,
+          "quantidade": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000007",
+    "tipo": "OrcamentoGerado",
+    "versao": 1,
+    "origem": "billing",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000006",
+    "ocorridoEm": "2026-12-14T12:07:00.000Z",
+    "dados": {
+      "orcamentoId": "a0000000-0000-4000-8000-000000000920",
+      "revisao": 1,
+      "totalCentavos": 43980,
+      "expiraEm": "2026-12-17T12:06:00.000Z"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000008",
+    "tipo": "StatusDaOrdemServicoAlterado",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000007",
+    "ocorridoEm": "2026-12-14T12:08:00.000Z",
+    "dados": {
+      "statusAnterior": "EM_DIAGNOSTICO",
+      "statusAtual": "AGUARDANDO_APROVACAO"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000009",
+    "tipo": "OrcamentoAprovado",
+    "versao": 1,
+    "origem": "billing",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000008",
+    "ocorridoEm": "2026-12-14T12:09:00.000Z",
+    "dados": {
+      "orcamentoId": "a0000000-0000-4000-8000-000000000920"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000010",
+    "tipo": "CobrancaGerada",
+    "versao": 1,
+    "origem": "billing",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000009",
+    "ocorridoEm": "2026-12-14T12:10:00.000Z",
+    "dados": {
+      "orcamentoId": "a0000000-0000-4000-8000-000000000920",
+      "pagamentoId": "a0000000-0000-4000-8000-000000000921",
+      "valorCentavos": 43980,
+      "linkDePagamento": "https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=EXEMPLO",
+      "expiraEm": "2026-12-15T12:10:00.000Z"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000011",
+    "tipo": "StatusDaOrdemServicoAlterado",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000010",
+    "ocorridoEm": "2026-12-14T12:11:00.000Z",
+    "dados": {
+      "statusAnterior": "AGUARDANDO_APROVACAO",
+      "statusAtual": "AGUARDANDO_PAGAMENTO"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000012",
+    "tipo": "PagamentoConfirmado",
+    "versao": 1,
+    "origem": "billing",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000011",
+    "ocorridoEm": "2026-12-14T12:12:00.000Z",
+    "dados": {
+      "pagamentoId": "a0000000-0000-4000-8000-000000000921",
+      "valorCentavos": 43980,
+      "idExterno": "1234567890"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000013",
+    "tipo": "ReservarPecasEEnfileirar",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000012",
+    "ocorridoEm": "2026-12-14T12:13:00.000Z",
+    "dados": {
+      "prioridade": "NORMAL",
+      "itens": [
+        {
+          "tipo": "SERVICO",
+          "referenciaId": "a0000000-0000-4000-8000-000000000930",
+          "descricao": "Troca de pastilhas de freio",
+          "precoUnitarioCentavos": 18000,
+          "quantidade": 1
+        },
+        {
+          "tipo": "PECA",
+          "referenciaId": "a0000000-0000-4000-8000-000000000931",
+          "descricao": "Jogo de pastilhas dianteiras",
+          "precoUnitarioCentavos": 12990,
+          "quantidade": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000014",
+    "tipo": "ExecucaoEnfileirada",
+    "versao": 1,
+    "origem": "execucao",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000013",
+    "ocorridoEm": "2026-12-14T12:14:00.000Z",
+    "dados": {
+      "posicaoNaFila": 3
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000015",
+    "tipo": "StatusDaOrdemServicoAlterado",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000014",
+    "ocorridoEm": "2026-12-14T12:15:00.000Z",
+    "dados": {
+      "statusAnterior": "AGUARDANDO_PAGAMENTO",
+      "statusAtual": "EM_EXECUCAO"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000016",
+    "tipo": "ExecucaoIniciada",
+    "versao": 1,
+    "origem": "execucao",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000015",
+    "ocorridoEm": "2026-12-14T12:16:00.000Z",
+    "dados": {}
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000017",
+    "tipo": "ExecucaoFinalizada",
+    "versao": 1,
+    "origem": "execucao",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000016",
+    "ocorridoEm": "2026-12-14T12:17:00.000Z",
+    "dados": {
+      "finalizadaEm": "2026-12-14T15:30:00.000Z"
+    }
+  },
+  {
+    "id": "a0000000-0000-4000-8000-000000000018",
+    "tipo": "StatusDaOrdemServicoAlterado",
+    "versao": 1,
+    "origem": "os",
+    "sagaId": "a0000000-0000-4000-8000-000000000900",
+    "ordemServicoId": "a0000000-0000-4000-8000-000000000901",
+    "causadaPor": "a0000000-0000-4000-8000-000000000017",
+    "ocorridoEm": "2026-12-14T12:18:00.000Z",
+    "dados": {
+      "statusAnterior": "EM_EXECUCAO",
+      "statusAtual": "FINALIZADA"
+    }
+  }
+]

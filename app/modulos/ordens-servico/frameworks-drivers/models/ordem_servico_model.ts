@@ -23,6 +23,9 @@ export default class OrdemServicoModel extends BaseModel {
   @column()
   declare prioridade: string
 
+  @column()
+  declare descricaoDoProblema: string
+
   @hasMany(() => ItemOrdemServicoModel, { foreignKey: 'ordemId' })
   declare itens: HasMany<typeof ItemOrdemServicoModel>
 

@@ -1,28 +1,33 @@
 import { DateTime } from 'luxon'
 import { RaizAgregado } from '#shared/entities/raiz-agregado'
-import { RegraDeNegocioViolada } from '#shared/entities/erros'
-import { Dinheiro } from '#shared/entities/objetos-de-valor/dinheiro'
+import { ErroDeValidacao, RegraDeNegocioViolada } from '#shared/entities/erros'
+import type { Dinheiro } from '#shared/entities/objetos-de-valor/dinheiro'
 import { StatusOrdemServico, StatusOS } from './objetos-de-valor/status-ordem-servico.js'
 import { PrioridadeOS } from './objetos-de-valor/prioridade-os.js'
 import { ItemOrdemServico, type TipoItem } from './item-ordem-servico.js'
 import { CalculadoraOrcamento } from './servicos/calculadora-orcamento.js'
 import { OrdemServicoAberta } from './eventos/ordem-servico-aberta.js'
-import { DiagnosticoIniciado } from './eventos/diagnostico-iniciado.js'
-import { OrcamentoGerado } from './eventos/orcamento-gerado.js'
-import { OrdemServicoAprovada } from './eventos/ordem-servico-aprovada.js'
-import { OrdemServicoRecusada } from './eventos/ordem-servico-recusada.js'
-import { OrdemServicoFinalizada } from './eventos/ordem-servico-finalizada.js'
-import { VeiculoEntregue } from './eventos/veiculo-entregue.js'
+import { StatusDaOrdemAlterado } from './eventos/status-da-ordem-alterado.js'
 
 export interface RegistroStatus {
   status: StatusOS
   ocorridoEm: DateTime
 }
 
+/** Item vindo do diagnóstico (Execução Service), com o preço vigente. */
+export interface ItemDiagnosticado {
+  tipo: TipoItem
+  referenciaId: string
+  descricao: string
+  precoUnitario: Dinheiro
+  quantidade: number
+}
+
 interface PropsOrdemServico {
   id?: string
   clienteId: string
   veiculoId: string
+  descricaoDoProblema: string
   status: StatusOrdemServico
   prioridade: PrioridadeOS
   itens: ItemOrdemServico[]
@@ -30,21 +35,25 @@ interface PropsOrdemServico {
   criadaEm: DateTime
 }
 
-/** Estados em que a OS ainda pode ter seus itens/orçamento alterados. */
-const STATUS_EDITAVEIS: StatusOS[] = [
+/** Status a partir dos quais a OS ainda pode ser cancelada (o reparo não começou). */
+const CANCELAVEIS: StatusOS[] = [
   StatusOS.RECEBIDA,
   StatusOS.EM_DIAGNOSTICO,
   StatusOS.AGUARDANDO_APROVACAO,
+  StatusOS.AGUARDANDO_PAGAMENTO,
 ]
 
 /**
- * Ordem de Serviço (OS): aggregate root do núcleo do sistema. Garante as
- * invariantes do ciclo de vida — composição do orçamento, máquina de estados e
- * registro do histórico para cálculo de métricas.
+ * Ordem de Serviço (OS): aggregate root do OS Service. Guarda o pedido do
+ * cliente, a máquina de estados e o histórico para métricas. Diagnóstico,
+ * orçamento, pagamento e execução acontecem nos outros serviços; a OS recebe os
+ * resultados pela Saga (orquestrador) e reflete o andamento. Os itens são a
+ * cópia do diagnóstico vigente, com os preços que formam o orçamento.
  */
 export class OrdemServico extends RaizAgregado {
   private _clienteId: string
   private _veiculoId: string
+  private _descricaoDoProblema: string
   private _status: StatusOrdemServico
   private _prioridade: PrioridadeOS
   private _itens: ItemOrdemServico[]
@@ -55,6 +64,7 @@ export class OrdemServico extends RaizAgregado {
     super(props.id)
     this._clienteId = props.clienteId
     this._veiculoId = props.veiculoId
+    this._descricaoDoProblema = props.descricaoDoProblema
     this._status = props.status
     this._prioridade = props.prioridade
     this._itens = props.itens
@@ -66,13 +76,19 @@ export class OrdemServico extends RaizAgregado {
   static criar(props: {
     clienteId: string
     veiculoId: string
+    descricaoDoProblema?: string | null
     prioridade?: PrioridadeOS
   }): OrdemServico {
+    const descricao = props.descricaoDoProblema?.trim() ?? ''
+    if (descricao.length > 1000) {
+      throw new ErroDeValidacao('A descrição do problema deve ter no máximo 1000 caracteres.')
+    }
     const agora = DateTime.now()
     const status = StatusOrdemServico.inicial()
     const ordem = new OrdemServico({
       clienteId: props.clienteId,
       veiculoId: props.veiculoId,
+      descricaoDoProblema: descricao,
       status,
       prioridade: props.prioridade ?? PrioridadeOS.NORMAL,
       itens: [],
@@ -87,133 +103,102 @@ export class OrdemServico extends RaizAgregado {
     return new OrdemServico(props)
   }
 
-  private garantirEditavel(): void {
-    if (!STATUS_EDITAVEIS.includes(this._status.valor)) {
-      throw new RegraDeNegocioViolada(`A OS não pode ser alterada no status ${this._status.valor}.`)
-    }
-  }
-
-  adicionarServico(dados: {
-    servicoId: string
-    descricao: string
-    precoUnitario: Dinheiro
-    quantidade: number
-  }): ItemOrdemServico {
-    return this.adicionarItem(
-      'SERVICO',
-      dados.servicoId,
-      dados.descricao,
-      dados.precoUnitario,
-      dados.quantidade
-    )
-  }
-
-  adicionarPeca(dados: {
-    pecaId: string
-    descricao: string
-    precoUnitario: Dinheiro
-    quantidade: number
-  }): ItemOrdemServico {
-    return this.adicionarItem(
-      'PECA',
-      dados.pecaId,
-      dados.descricao,
-      dados.precoUnitario,
-      dados.quantidade
-    )
-  }
-
-  private adicionarItem(
-    tipo: TipoItem,
-    referenciaId: string,
-    descricao: string,
-    precoUnitario: Dinheiro,
-    quantidade: number
-  ): ItemOrdemServico {
-    this.garantirEditavel()
-    const item = ItemOrdemServico.criar({
-      tipo,
-      referenciaId,
-      descricao,
-      precoUnitario,
-      quantidade,
-    })
-    this._itens.push(item)
-    return item
-  }
-
-  /** Orçamento atual da OS (soma dos itens). */
-  orcamento(): Dinheiro {
-    return CalculadoraOrcamento.calcular(this._itens)
-  }
-
   /** Altera o status respeitando a máquina de estados e registra o histórico. */
-  transitarPara(novo: StatusOS): void {
+  private transitarPara(novo: StatusOS): void {
+    const anterior = this._status.valor
     this._status = this._status.transitarPara(novo)
     this._historico.push({ status: novo, ocorridoEm: DateTime.now() })
+    this.registrarEvento(new StatusDaOrdemAlterado(this.id, anterior, novo))
   }
 
-  /** Inicia o diagnóstico: RECEBIDA → EM_DIAGNOSTICO. */
+  private exigir(status: StatusOS, acao: string): void {
+    if (this._status.valor !== status) {
+      throw new RegraDeNegocioViolada(
+        `Não é possível ${acao}: a OS está ${this._status.valor}, e não ${status}.`
+      )
+    }
+  }
+
+  /** O mecânico assumiu o diagnóstico: RECEBIDA → EM_DIAGNOSTICO. */
   iniciarDiagnostico(): void {
+    this.exigir(StatusOS.RECEBIDA, 'iniciar o diagnóstico')
     this.transitarPara(StatusOS.EM_DIAGNOSTICO)
-    this.registrarEvento(new DiagnosticoIniciado(this.id))
   }
 
-  /** Gera o orçamento e envia para aprovação: EM_DIAGNOSTICO → AGUARDANDO_APROVACAO. */
-  gerarOrcamento(): void {
+  /**
+   * Registra os itens do diagnóstico concluído, que formam o orçamento.
+   * Substitui os da revisão anterior (renegociação).
+   */
+  registrarDiagnostico(itens: ItemDiagnosticado[]): void {
+    this.exigir(StatusOS.EM_DIAGNOSTICO, 'registrar o diagnóstico')
+    if (itens.length === 0) {
+      throw new RegraDeNegocioViolada('O diagnóstico precisa ter ao menos um item.')
+    }
+    this._itens = itens.map((item) => ItemOrdemServico.criar(item))
+  }
+
+  /** O orçamento foi enviado ao cliente: EM_DIAGNOSTICO → AGUARDANDO_APROVACAO. */
+  aguardarAprovacao(): void {
+    this.exigir(StatusOS.EM_DIAGNOSTICO, 'aguardar a aprovação')
     if (this._itens.length === 0) {
-      throw new RegraDeNegocioViolada('Não é possível gerar orçamento de uma OS sem itens.')
+      throw new RegraDeNegocioViolada('Não há orçamento sem os itens do diagnóstico.')
     }
     this.transitarPara(StatusOS.AGUARDANDO_APROVACAO)
-    this.registrarEvento(new OrcamentoGerado(this.id, this.orcamento().centavos))
   }
 
-  /** Aprovação do orçamento pelo cliente: AGUARDANDO_APROVACAO → EM_EXECUCAO. */
-  aprovar(): void {
-    if (this._status.valor !== StatusOS.AGUARDANDO_APROVACAO) {
-      throw new RegraDeNegocioViolada(
-        'A OS só pode ser aprovada quando estiver aguardando aprovação.'
-      )
-    }
-    /* c8 ignore next 3 -- guarda defensiva: chegar a AGUARDANDO_APROVACAO exige orçamento (itens) */
-    if (this._itens.length === 0) {
-      throw new RegraDeNegocioViolada('Não é possível aprovar uma OS sem itens/orçamento.')
-    }
-    this.transitarPara(StatusOS.EM_EXECUCAO)
-    this.registrarEvento(new OrdemServicoAprovada(this.id))
+  /** O cliente aprovou: AGUARDANDO_APROVACAO → AGUARDANDO_PAGAMENTO. */
+  aguardarPagamento(): void {
+    this.exigir(StatusOS.AGUARDANDO_APROVACAO, 'aguardar o pagamento')
+    this.transitarPara(StatusOS.AGUARDANDO_PAGAMENTO)
   }
 
-  /** Recusa do orçamento pelo cliente: AGUARDANDO_APROVACAO → RECUSADA (terminal). */
+  /** O cliente recusou o orçamento: AGUARDANDO_APROVACAO → RECUSADA (terminal). */
   recusar(): void {
-    if (this._status.valor !== StatusOS.AGUARDANDO_APROVACAO) {
-      throw new RegraDeNegocioViolada(
-        'A OS só pode ser recusada quando estiver aguardando aprovação.'
-      )
-    }
+    this.exigir(StatusOS.AGUARDANDO_APROVACAO, 'recusar o orçamento')
     this.transitarPara(StatusOS.RECUSADA)
-    this.registrarEvento(new OrdemServicoRecusada(this.id))
   }
 
-  /** Renegociação: AGUARDANDO_APROVACAO → EM_DIAGNOSTICO, reabrindo a edição. */
+  /** Renegociação: AGUARDANDO_APROVACAO → EM_DIAGNOSTICO, para uma nova revisão. */
   renegociar(): void {
-    if (this._status.valor !== StatusOS.AGUARDANDO_APROVACAO) {
-      throw new RegraDeNegocioViolada(
-        'A OS só pode ser renegociada quando estiver aguardando aprovação.'
-      )
-    }
+    this.exigir(StatusOS.AGUARDANDO_APROVACAO, 'renegociar')
     this.transitarPara(StatusOS.EM_DIAGNOSTICO)
   }
 
-  /** Finaliza a execução: EM_EXECUCAO → FINALIZADA. */
+  /** Pago e com as peças reservadas, entrou na fila: AGUARDANDO_PAGAMENTO → EM_EXECUCAO. */
+  iniciarExecucao(): void {
+    this.exigir(StatusOS.AGUARDANDO_PAGAMENTO, 'iniciar a execução')
+    this.transitarPara(StatusOS.EM_EXECUCAO)
+  }
+
+  /** Reparo concluído: EM_EXECUCAO → FINALIZADA. */
   finalizar(): void {
+    this.exigir(StatusOS.EM_EXECUCAO, 'finalizar')
     this.transitarPara(StatusOS.FINALIZADA)
-    this.registrarEvento(new OrdemServicoFinalizada(this.id, this.duracaoExecucaoMinutos()))
   }
 
   /** Entrega do veículo ao cliente: FINALIZADA → ENTREGUE. */
   entregar(): void {
+    this.exigir(StatusOS.FINALIZADA, 'entregar o veículo')
     this.transitarPara(StatusOS.ENTREGUE)
-    this.registrarEvento(new VeiculoEntregue(this.id))
+  }
+
+  /** Resultado de uma compensação: a OS é encerrada antes do reparo. */
+  cancelar(): void {
+    if (!this.podeSerCancelada) {
+      throw new RegraDeNegocioViolada(
+        `A OS não pode ser cancelada no status ${this._status.valor}.`
+      )
+    }
+    this.transitarPara(StatusOS.CANCELADA)
+  }
+
+  get podeSerCancelada(): boolean {
+    return CANCELAVEIS.includes(this._status.valor)
+  }
+
+  /** Orçamento atual da OS (soma dos itens do diagnóstico). */
+  orcamento(): Dinheiro {
+    return CalculadoraOrcamento.calcular(this._itens)
   }
 
   /**
@@ -235,6 +220,10 @@ export class OrdemServico extends RaizAgregado {
 
   get veiculoId(): string {
     return this._veiculoId
+  }
+
+  get descricaoDoProblema(): string {
+    return this._descricaoDoProblema
   }
 
   get status(): StatusOrdemServico {

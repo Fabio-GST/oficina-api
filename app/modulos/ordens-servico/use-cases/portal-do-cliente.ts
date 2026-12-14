@@ -1,8 +1,7 @@
 import type { CasoDeUso } from '#shared/use-cases/caso-de-uso'
 import { RecursoNaoEncontrado } from '#shared/entities/erros'
 import type { RepositorioDeOrdensServico } from './ports/repositorio-de-ordens-servico.js'
-import type { OrdemServico } from '../entities/ordem-servico.js'
-import { AprovarOrdemServico, RecusarOrdemServico } from './gerir-status.js'
+import type { RepositorioDeSagas } from './ports/repositorio-de-sagas.js'
 import { paraDTO, type OrdemServicoDTO } from './dtos.js'
 
 /**
@@ -10,21 +9,22 @@ import { paraDTO, type OrdemServicoDTO } from './dtos.js'
  * por CPF (JWT emitido pela Function Serverless, `papel: 'cliente'`,
  * `sub` = id do cliente). Todo acesso é restrito às ordens do próprio cliente;
  * uma OS de outro cliente responde 404, sem revelar que existe.
+ *
+ * Na Fase 4 a decisão sobre o orçamento é tomada no Billing Service
+ * (`/billing/me/budgets/:id/approval`); aqui o cliente acompanha a OS e
+ * encontra o orçamento e o link de pagamento vigentes.
  */
 export interface EntradaDoCliente {
   clienteId: string
   ordemId: string
 }
 
-async function carregarOrdemDoCliente(
-  ordens: RepositorioDeOrdensServico,
-  { clienteId, ordemId }: EntradaDoCliente
-): Promise<OrdemServico> {
-  const ordem = await ordens.buscarPorId(ordemId)
-  if (!ordem || ordem.clienteId !== clienteId) {
-    throw new RecursoNaoEncontrado('Ordem de Serviço', ordemId)
-  }
-  return ordem
+/** O que o cliente vê do andamento da Saga: nada de compensações internas. */
+export interface OrdemDoClienteDTO extends OrdemServicoDTO {
+  orcamentoId: string | null
+  linkDePagamento: string | null
+  posicaoNaFila: number | null
+  motivoDoEncerramento: string | null
 }
 
 /** Lista as OS do cliente autenticado (todas, inclusive finalizadas), mais recentes primeiro. */
@@ -37,37 +37,25 @@ export class ListarMinhasOrdens implements CasoDeUso<string, OrdemServicoDTO[]> 
   }
 }
 
-/** Detalha uma OS do cliente autenticado (itens, orçamento e histórico). */
-export class DetalharMinhaOrdem implements CasoDeUso<EntradaDoCliente, OrdemServicoDTO> {
-  constructor(private readonly ordens: RepositorioDeOrdensServico) {}
-
-  async executar(entrada: EntradaDoCliente): Promise<OrdemServicoDTO> {
-    return paraDTO(await carregarOrdemDoCliente(this.ordens, entrada))
-  }
-}
-
-/** O cliente aprova o orçamento da própria OS (AGUARDANDO_APROVACAO → EM_EXECUCAO). */
-export class AprovarMinhaOrdem implements CasoDeUso<EntradaDoCliente, OrdemServicoDTO> {
+/** Detalha uma OS do cliente autenticado, com orçamento e link de pagamento. */
+export class DetalharMinhaOrdem implements CasoDeUso<EntradaDoCliente, OrdemDoClienteDTO> {
   constructor(
     private readonly ordens: RepositorioDeOrdensServico,
-    private readonly aprovar: AprovarOrdemServico
+    private readonly sagas: RepositorioDeSagas
   ) {}
 
-  async executar(entrada: EntradaDoCliente): Promise<OrdemServicoDTO> {
-    await carregarOrdemDoCliente(this.ordens, entrada)
-    return this.aprovar.executar(entrada.ordemId)
-  }
-}
-
-/** O cliente recusa o orçamento da própria OS (AGUARDANDO_APROVACAO → RECUSADA). */
-export class RecusarMinhaOrdem implements CasoDeUso<EntradaDoCliente, OrdemServicoDTO> {
-  constructor(
-    private readonly ordens: RepositorioDeOrdensServico,
-    private readonly recusar: RecusarOrdemServico
-  ) {}
-
-  async executar(entrada: EntradaDoCliente): Promise<OrdemServicoDTO> {
-    await carregarOrdemDoCliente(this.ordens, entrada)
-    return this.recusar.executar(entrada.ordemId)
+  async executar({ clienteId, ordemId }: EntradaDoCliente): Promise<OrdemDoClienteDTO> {
+    const ordem = await this.ordens.buscarPorId(ordemId)
+    if (!ordem || ordem.clienteId !== clienteId) {
+      throw new RecursoNaoEncontrado('Ordem de Serviço', ordemId)
+    }
+    const saga = await this.sagas.buscarPorOrdem(ordemId)
+    return {
+      ...paraDTO(ordem),
+      orcamentoId: saga?.dados.orcamentoId ?? null,
+      linkDePagamento: saga?.dados.linkDePagamento ?? null,
+      posicaoNaFila: saga?.dados.posicaoNaFila ?? null,
+      motivoDoEncerramento: saga?.desfecho ? saga.motivo : null,
+    }
   }
 }

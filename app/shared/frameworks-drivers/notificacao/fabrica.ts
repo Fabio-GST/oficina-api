@@ -24,10 +24,7 @@ function criarServicoDeNotificacao(): ServicoDeNotificacao {
 
   return new ServicoDeNotificacaoEmail(
     transporte,
-    {
-      remetente: env.get('MAIL_FROM', 'oficina@localhost'),
-      emailAlmoxarife: env.get('EMAIL_ALMOXARIFE'),
-    },
+    { remetente: env.get('MAIL_FROM', 'oficina@localhost') },
     telemetria
   )
 }

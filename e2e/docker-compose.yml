@@ -1,0 +1,124 @@
+# Saga ponta a ponta no ambiente local (etapa 6 da Fase 4).
+#
+# Sobe os três microsserviços a partir dos repositórios vizinhos (mesma pasta
+# pai deste repositório), cada um com o seu banco, e o LocalStack no papel de
+# SNS, SQS e DynamoDB. Os cenários BDD em e2e/features rodam contra este
+# ambiente. Uso: ver e2e/README.md.
+#
+# Todos os segredos abaixo são valores fictícios, válidos só neste ambiente.
+name: oficina-saga
+
+x-aws-local: &aws-local
+  AWS_REGION: us-east-1
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  MENSAGERIA_DRIVER: aws
+  SNS_TOPICO_ARN: arn:aws:sns:us-east-1:000000000000:oficina-eventos-local
+
+x-app: &app
+  TZ: UTC
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: 3333
+  LOG_LEVEL: info
+  APP_KEY: chave-local-da-saga-ponta-a-ponta-0001
+  # O mesmo segredo nos três serviços: o token do admin emitido pelo OS Service
+  # vale no Billing e no Execução, como na AWS.
+  JWT_SECRET: segredo-jwt-local-da-saga
+  JWT_EXPIRES_IN: 2h
+
+services:
+  localstack:
+    image: localstack/localstack:4.4
+    environment:
+      SERVICES: sns,sqs,dynamodb
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - '4566:4566'
+    volumes:
+      - ./localstack/criar-recursos.sh:/etc/localstack/init/ready.d/criar-recursos.sh:ro
+      - ../terraform/variables.tf:/filtros/os.tf:ro
+      - ../../oficina-billing-service/terraform/variables.tf:/filtros/billing.tf:ro
+      - ../../oficina-execucao-service/terraform/variables.tf:/filtros/execucao.tf:ro
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/recursos-prontos']
+      interval: 3s
+      retries: 40
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: oficina
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-uroot', '-proot']
+      interval: 3s
+      retries: 40
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: billing
+      POSTGRES_PASSWORD: billing
+      POSTGRES_DB: billing
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'billing']
+      interval: 3s
+      retries: 40
+
+  os:
+    build: ..
+    environment:
+      <<: [*app, *aws-local]
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_DATABASE: oficina
+      SQS_FILA_URL: http://localstack:4566/000000000000/oficina-os-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-os-local-dlq
+      NOTIFICACAO_DRIVER: log
+    command: sh -c "node ace migration:run --force && node ace db:seed && node bin/server.js"
+    ports:
+      - '4333:3333'
+    depends_on:
+      mysql: { condition: service_healthy }
+      localstack: { condition: service_healthy }
+
+  billing:
+    build: ../../oficina-billing-service
+    environment:
+      <<: [*app, *aws-local]
+      DB_CONNECTION: pg
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: billing
+      DB_PASSWORD: billing
+      DB_DATABASE: billing
+      SQS_FILA_URL: http://localstack:4566/000000000000/oficina-billing-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-billing-local-dlq
+      URL_PUBLICA: http://localhost:4334
+      # Sem token do Mercado Pago o Billing usa o gateway simulado; o segredo
+      # abaixo libera a rota que confirma ou recusa o pagamento.
+      SIMULACAO_DE_PAGAMENTO_SEGREDO: segredo-local-da-simulacao
+    command: sh -c "node ace migration:run --force && node bin/server.js"
+    ports:
+      - '4334:3333'
+    depends_on:
+      postgres: { condition: service_healthy }
+      localstack: { condition: service_healthy }
+
+  execucao:
+    build: ../../oficina-execucao-service
+    environment:
+      <<: [*app, *aws-local]
+      ARMAZEM_DRIVER: dynamodb
+      DYNAMODB_TABELA: oficina-execucao-local
+      SQS_FILA_URL: http://localstack:4566/000000000000/oficina-execucao-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-execucao-local-dlq
+    ports:
+      - '4335:3333'
+    depends_on:
+      localstack: { condition: service_healthy }

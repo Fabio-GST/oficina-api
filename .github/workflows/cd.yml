@@ -4,14 +4,19 @@
 #   push em `main`    → ambiente prod → namespace oficina-prod
 #
 # 1. Build e push da imagem no GHCR (tags: SHA do commit + hml|prod + latest em prod).
-# 2. Deploy: credenciais temporárias do Learner Lab (secrets do GitHub — expiram
+# 2. Infra: `terraform apply` da fila SQS do OS Service, da DLQ e da assinatura
+#    no tópico SNS do ambiente (state próprio por ambiente). O banco MySQL é do
+#    repo oficina-infra-db.
+# 3. Deploy: credenciais temporárias do Learner Lab (secrets do GitHub — expiram
 #    a cada sessão; ver README) → kubeconfig do cluster cujo nome está no SSM
-#    (/oficina/eks/nome) → Secret do Kubernetes montado a partir do Secrets
-#    Manager (oficina/<amb>/db) e dos secrets do GitHub → `kustomize build |
-#    kubectl apply` → Job de migração → rollout → smoke test pelo API Gateway.
+#    (/oficina/eks/nome) → ConfigMap `oficina-infra` (fila, DLQ e tópico do SSM) →
+#    Secret do Kubernetes montado a partir do Secrets Manager (oficina/<amb>/db)
+#    e dos secrets do GitHub → `kustomize build | kubectl apply` → Job de
+#    migração → rollout → smoke test pelo API Gateway.
 #
 # Sem IAM próprio no Learner Lab não há OIDC nem IRSA: o acesso ao cluster usa
-# as mesmas credenciais que o criaram (repo oficina-infra-k8s).
+# as mesmas credenciais que o criaram (repo oficina-infra-k8s), e os pods usam
+# a role do nó para falar com SQS e SNS.
 name: CD
 
 on:
@@ -76,9 +81,59 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  infra:
+    name: Infra do serviço (${{ github.ref_name == 'main' && 'prod' || 'hml' }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'hml' }}
+    defaults:
+      run:
+        working-directory: terraform
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+          terraform_wrapper: false
+
+      - name: Credenciais AWS (Learner Lab)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - name: Verificar sessão do lab
+        run: aws sts get-caller-identity
+
+      - name: terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=oficina-api/${AMBIENTE}.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="dynamodb_table=${{ vars.TF_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: terraform apply
+        run: terraform apply -input=false -auto-approve -var="ambiente=${AMBIENTE}"
+
+      - name: Resumo
+        run: |
+          {
+            echo "## Infra do OS Service (${AMBIENTE})"
+            echo
+            echo '```'
+            terraform output -no-color
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
     name: Deploy no EKS (${{ github.ref_name == 'main' && 'prod' || 'hml' }})
-    needs: imagem
+    needs: [imagem, infra]
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'prod' || 'hml' }}
 
@@ -100,21 +155,39 @@ jobs:
       - name: Configurar kubectl
         uses: azure/setup-kubectl@v4
 
-      - name: Descobrir cluster e namespace (SSM)
+      - name: Descobrir a infraestrutura (SSM)
         id: infra
         run: |
-          CLUSTER=$(aws ssm get-parameter --name /oficina/eks/nome --query Parameter.Value --output text)
-          NAMESPACE=$(aws ssm get-parameter --name "/oficina/${AMBIENTE}/namespace" --query Parameter.Value --output text 2>/dev/null || echo "oficina-${AMBIENTE}")
-          GATEWAY=$(aws ssm get-parameter --name "/oficina/${AMBIENTE}/gateway/url" --query Parameter.Value --output text 2>/dev/null || true)
-          echo "cluster=$CLUSTER" >> "$GITHUB_OUTPUT"
-          echo "namespace=$NAMESPACE" >> "$GITHUB_OUTPUT"
-          echo "gateway=$GATEWAY" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          ler() { aws ssm get-parameter --name "$1" --query Parameter.Value --output text; }
+          CLUSTER=$(ler /oficina/eks/nome)
+          NAMESPACE=$(ler "/oficina/${AMBIENTE}/namespace" 2>/dev/null || echo "oficina-${AMBIENTE}")
+          GATEWAY=$(ler "/oficina/${AMBIENTE}/gateway/url" 2>/dev/null || true)
+          {
+            echo "cluster=$CLUSTER"
+            echo "namespace=$NAMESPACE"
+            echo "gateway=$GATEWAY"
+            echo "fila=$(ler "/oficina/${AMBIENTE}/os/fila-url")"
+            echo "dlq=$(ler "/oficina/${AMBIENTE}/os/dlq-url")"
+            echo "topico=$(ler "/oficina/${AMBIENTE}/eventos/topico-arn")"
+          } >> "$GITHUB_OUTPUT"
           echo "Cluster: $CLUSTER | Namespace: $NAMESPACE | Gateway: ${GATEWAY:-<ainda não criado>}"
 
       - name: kubeconfig do EKS
         run: |
           aws eks update-kubeconfig --region "$AWS_REGION" --name "${{ steps.infra.outputs.cluster }}"
           kubectl get namespace "${{ steps.infra.outputs.namespace }}"
+
+      - name: ConfigMap da infraestrutura do ambiente
+        env:
+          NAMESPACE: ${{ steps.infra.outputs.namespace }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" create configmap oficina-infra \
+            --from-literal=SQS_FILA_URL="${{ steps.infra.outputs.fila }}" \
+            --from-literal=SQS_DLQ_URL="${{ steps.infra.outputs.dlq }}" \
+            --from-literal=SNS_TOPICO_ARN="${{ steps.infra.outputs.topico }}" \
+            --dry-run=client -o yaml | kubectl apply -f -
 
       # Sem IRSA/External Secrets no Learner Lab, o pipeline leva o segredo ao
       # cluster: credenciais do RDS vêm do Secrets Manager (repo oficina-infra-db)
@@ -126,7 +199,6 @@ jobs:
           NAMESPACE: ${{ steps.infra.outputs.namespace }}
           APP_KEY: ${{ secrets.APP_KEY }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
         run: |
           set -euo pipefail
@@ -149,7 +221,6 @@ jobs:
             --from-literal=DB_PASSWORD="$(echo "$BANCO" | jq -r .DB_PASSWORD)" \
             --from-literal=APP_KEY="$APP_KEY" \
             --from-literal=JWT_SECRET="$JWT_SECRET" \
-            --from-literal=WEBHOOK_SECRET="${WEBHOOK_SECRET}" \
             --from-literal=NEW_RELIC_LICENSE_KEY="${NEW_RELIC_LICENSE_KEY}" \
             --dry-run=client -o yaml | kubectl apply -f -
 

@@ -1,97 +1,48 @@
 import type { CasoDeUso } from '#shared/use-cases/caso-de-uso'
 import { RecursoNaoEncontrado } from '#shared/entities/erros'
 import { coletarEventosDe } from '#shared/use-cases/coletor-de-eventos'
+import type { CaixaDeSaida } from '#shared/use-cases/caixa-de-saida'
+import { criarMensagem } from '#shared/use-cases/mensagem'
+import type { UnidadeDeTrabalho } from '#shared/use-cases/unidade-de-trabalho'
 import type { RepositorioDeOrdensServico } from './ports/repositorio-de-ordens-servico.js'
-import type { OrdemServico } from '../entities/ordem-servico.js'
-import { StatusOS } from '../entities/objetos-de-valor/status-ordem-servico.js'
+import type { RepositorioDeSagas } from './ports/repositorio-de-sagas.js'
 import { paraDTO, type OrdemServicoDTO } from './dtos.js'
 
-export interface EntradaAlterarStatus {
-  ordemId: string
-  novoStatus: StatusOS
-}
-
-/** Avança o status da OS respeitando a máquina de estados. */
-export class AlterarStatusDaOrdem implements CasoDeUso<EntradaAlterarStatus, OrdemServicoDTO> {
-  constructor(private readonly ordens: RepositorioDeOrdensServico) {}
-
-  async executar(entrada: EntradaAlterarStatus): Promise<OrdemServicoDTO> {
-    const ordem = await this.ordens.buscarPorId(entrada.ordemId)
-    if (!ordem) {
-      throw new RecursoNaoEncontrado('Ordem de Serviço', entrada.ordemId)
-    }
-    ordem.transitarPara(entrada.novoStatus)
-    await this.ordens.salvar(ordem)
-    return paraDTO(ordem)
-  }
-}
-
 /**
- * Aplica um comando do ciclo de vida da OS (carregar → executar → salvar →
- * publicar eventos), centralizando o padrão comum dos comandos abaixo.
+ * Entrega do veículo ao cliente (FINALIZADA → ENTREGUE). Fora da Saga, que
+ * termina com a execução finalizada; a mudança de status ainda é publicada
+ * para os outros serviços.
  */
-abstract class ComandoDeCicloDeVida implements CasoDeUso<string, OrdemServicoDTO> {
-  constructor(protected readonly ordens: RepositorioDeOrdensServico) {}
+export class EntregarVeiculo implements CasoDeUso<string, OrdemServicoDTO> {
+  constructor(
+    private readonly ordens: RepositorioDeOrdensServico,
+    private readonly sagas: RepositorioDeSagas,
+    private readonly caixa: CaixaDeSaida,
+    private readonly unidadeDeTrabalho: UnidadeDeTrabalho
+  ) {}
 
   async executar(ordemId: string): Promise<OrdemServicoDTO> {
-    const ordem = await this.ordens.buscarPorId(ordemId)
-    if (!ordem) {
-      throw new RecursoNaoEncontrado('Ordem de Serviço', ordemId)
-    }
-    this.aplicar(ordem)
-    await this.ordens.salvar(ordem)
-    await coletarEventosDe(ordem)
-    return paraDTO(ordem)
-  }
+    return this.unidadeDeTrabalho.executar(async () => {
+      const ordem = await this.ordens.buscarPorId(ordemId)
+      if (!ordem) {
+        throw new RecursoNaoEncontrado('Ordem de Serviço', ordemId)
+      }
+      const anterior = ordem.status.valor
+      ordem.entregar()
+      await this.ordens.salvar(ordem)
 
-  protected abstract aplicar(ordem: OrdemServico): void
-}
-
-/** Aprovação do orçamento pelo cliente (AGUARDANDO_APROVACAO → EM_EXECUCAO). */
-export class AprovarOrdemServico extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.aprovar()
-  }
-}
-
-/** Início do diagnóstico (RECEBIDA → EM_DIAGNOSTICO). */
-export class IniciarDiagnostico extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.iniciarDiagnostico()
-  }
-}
-
-/** Geração do orçamento (EM_DIAGNOSTICO → AGUARDANDO_APROVACAO). */
-export class GerarOrcamento extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.gerarOrcamento()
-  }
-}
-
-/** Recusa do orçamento pelo cliente (AGUARDANDO_APROVACAO → RECUSADA). */
-export class RecusarOrdemServico extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.recusar()
-  }
-}
-
-/** Renegociação (AGUARDANDO_APROVACAO → EM_DIAGNOSTICO). */
-export class RenegociarOrdemServico extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.renegociar()
-  }
-}
-
-/** Finalização da execução (EM_EXECUCAO → FINALIZADA). */
-export class FinalizarOrdemServico extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.finalizar()
-  }
-}
-
-/** Entrega do veículo (FINALIZADA → ENTREGUE). */
-export class EntregarVeiculo extends ComandoDeCicloDeVida {
-  protected aplicar(ordem: OrdemServico): void {
-    ordem.entregar()
+      const saga = await this.sagas.buscarPorOrdem(ordemId)
+      if (saga) {
+        await this.caixa.registrar(
+          criarMensagem(
+            'StatusDaOrdemServicoAlterado',
+            { sagaId: saga.id, ordemServicoId: ordemId },
+            { statusAnterior: anterior, statusAtual: ordem.status.valor }
+          )
+        )
+      }
+      await coletarEventosDe(ordem)
+      return paraDTO(ordem)
+    })
   }
 }

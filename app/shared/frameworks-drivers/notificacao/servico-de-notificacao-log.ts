@@ -9,10 +9,6 @@ export class ServicoDeNotificacaoLog implements ServicoDeNotificacao {
   async notificarCliente(mensagem: string, contexto?: Record<string, unknown>): Promise<void> {
     logger.info({ destinatario: 'cliente', ...contexto }, `[notificação] ${mensagem}`)
   }
-
-  async notificarAlmoxarife(mensagem: string, contexto?: Record<string, unknown>): Promise<void> {
-    logger.info({ destinatario: 'almoxarife', ...contexto }, `[notificação] ${mensagem}`)
-  }
 }
 
 export const servicoDeNotificacao = new ServicoDeNotificacaoLog()

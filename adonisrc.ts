@@ -72,7 +72,11 @@ export default defineConfig({
   | newrelic.cjs é lido pelo agente a partir do diretório de trabalho (/app).
   |
   */
-  metaFiles: [{ pattern: 'newrelic.cjs', reloadServer: false }],
+  metaFiles: [
+    { pattern: 'newrelic.cjs', reloadServer: false },
+    // Especificação OpenAPI gerada antes do build (npm run docs:gerar).
+    { pattern: 'swagger.json', reloadServer: false },
+  ],
 
   /*
   |--------------------------------------------------------------------------

@@ -1,23 +1,19 @@
 import { test } from '@japa/runner'
 import { capturarErro } from '#tests/helpers/erros'
-import { ErroDeValidacao, RegraDeNegocioViolada } from '#shared/entities/erros'
+import { ErroDeValidacao, NaoAutenticado, RegraDeNegocioViolada } from '#shared/entities/erros'
 import { Dinheiro } from '#shared/entities/objetos-de-valor/dinheiro'
 import { Cliente } from '#modulos/clientes/entities/cliente'
 import { Documento } from '#modulos/clientes/entities/objetos-de-valor/documento'
 import { Email } from '#modulos/autenticacao/entities/objetos-de-valor/email'
+import { servicoJwt } from '#shared/frameworks-drivers/jwt/servico-jwt'
 import { Veiculo } from '#modulos/veiculos/entities/veiculo'
 import { Placa } from '#modulos/veiculos/entities/objetos-de-valor/placa'
-import { Servico } from '#modulos/servicos/entities/servico'
-import { Peca } from '#modulos/estoque/entities/peca'
-import { QuantidadeEstoque } from '#modulos/estoque/entities/objetos-de-valor/quantidade-estoque'
-import { SaldoEstoque } from '#modulos/estoque/entities/objetos-de-valor/saldo-estoque'
 import { ItemOrdemServico } from '#modulos/ordens-servico/entities/item-ordem-servico'
 import { OrdemServico } from '#modulos/ordens-servico/entities/ordem-servico'
 import {
   StatusOrdemServico,
   StatusOS,
 } from '#modulos/ordens-servico/entities/objetos-de-valor/status-ordem-servico'
-import { Pagamento } from '#modulos/pagamento/entities/pagamento'
 
 test.group('Branches de domínio — igualdade (Entidade / ObjetoDeValor)', () => {
   test('Entidade.iguala compara por identidade', ({ assert }) => {
@@ -65,22 +61,6 @@ test.group('Branches de domínio — Objetos de Valor', () => {
       ErroDeValidacao
     )
   })
-
-  test('SaldoEstoque viola regra quando não há saldo/reserva', async ({ assert }) => {
-    const saldo = SaldoEstoque.criar(5, 0)
-    assert.instanceOf(await capturarErro(async () => saldo.reservar(10)), RegraDeNegocioViolada)
-    assert.instanceOf(await capturarErro(async () => saldo.utilizar(1)), RegraDeNegocioViolada)
-    assert.instanceOf(
-      await capturarErro(async () => saldo.liberarReserva(1)),
-      RegraDeNegocioViolada
-    )
-  })
-
-  test('SaldoEstoque valida quantidade inválida', async ({ assert }) => {
-    const saldo = SaldoEstoque.criar(5, 0)
-    assert.instanceOf(await capturarErro(async () => saldo.reservar(-1)), ErroDeValidacao)
-    assert.instanceOf(await capturarErro(async () => SaldoEstoque.criar(-1, 0)), ErroDeValidacao)
-  })
 })
 
 test.group('Branches de domínio — Entidades', () => {
@@ -110,41 +90,6 @@ test.group('Branches de domínio — Entidades', () => {
     )
   })
 
-  test('Servico exige nome e bloqueia alteração de inativo', async ({ assert }) => {
-    assert.instanceOf(
-      await capturarErro(async () => Servico.criar({ nome: '  ', preco: Dinheiro.deReais(1) })),
-      ErroDeValidacao
-    )
-    const servico = Servico.criar({ nome: 'Troca', preco: Dinheiro.deReais(10) })
-    servico.inativar()
-    assert.instanceOf(
-      await capturarErro(async () => servico.atualizarPreco(Dinheiro.deReais(20))),
-      RegraDeNegocioViolada
-    )
-  })
-
-  test('Peca exige nome ao criar e atualizar', async ({ assert }) => {
-    assert.instanceOf(
-      await capturarErro(async () =>
-        Peca.criar({
-          nome: '',
-          preco: Dinheiro.deReais(1),
-          quantidadeEstoque: QuantidadeEstoque.criar(1),
-        })
-      ),
-      ErroDeValidacao
-    )
-    const peca = Peca.criar({
-      nome: 'Óleo',
-      preco: Dinheiro.deReais(1),
-      quantidadeEstoque: QuantidadeEstoque.criar(1),
-    })
-    assert.instanceOf(
-      await capturarErro(async () => peca.atualizar({ nome: '  ' })),
-      ErroDeValidacao
-    )
-  })
-
   test('ItemOrdemServico exige quantidade positiva', async ({ assert }) => {
     assert.instanceOf(
       await capturarErro(async () =>
@@ -161,56 +106,57 @@ test.group('Branches de domínio — Entidades', () => {
   })
 })
 
-test.group('Branches de domínio — Pagamento', () => {
-  test('gerarCobranca exige total positivo', async ({ assert }) => {
-    assert.instanceOf(
-      await capturarErro(async () =>
-        Pagamento.gerarCobranca({ ordemId: 'os1', total: Dinheiro.zero() })
-      ),
-      ErroDeValidacao
-    )
-  })
-
-  test('registrarPagamento exige valor positivo', async ({ assert }) => {
-    const p = Pagamento.gerarCobranca({ ordemId: 'os1', total: Dinheiro.deReais(100) })
-    assert.instanceOf(
-      await capturarErro(async () => p.registrarPagamento(Dinheiro.zero())),
-      ErroDeValidacao
-    )
-  })
-
-  test('emitirNotaFiscal exige quitação e número', async ({ assert }) => {
-    const p = Pagamento.gerarCobranca({ ordemId: 'os1', total: Dinheiro.deReais(100) })
-    assert.instanceOf(
-      await capturarErro(async () => p.emitirNotaFiscal('NF-1')),
-      RegraDeNegocioViolada
-    )
-    p.registrarPagamento(Dinheiro.deReais(100))
-    assert.instanceOf(await capturarErro(async () => p.emitirNotaFiscal('')), ErroDeValidacao)
-  })
-})
-
 test.group('Branches de domínio — ciclo de vida da OS', () => {
   function novaOS() {
     return OrdemServico.criar({ clienteId: 'c1', veiculoId: 'v1' })
   }
 
-  test('recusar/renegociar/aprovar fora de AGUARDANDO_APROVACAO violam regra', async ({
-    assert,
-  }) => {
-    assert.instanceOf(await capturarErro(async () => novaOS().recusar()), RegraDeNegocioViolada)
-    assert.instanceOf(await capturarErro(async () => novaOS().renegociar()), RegraDeNegocioViolada)
-    assert.instanceOf(await capturarErro(async () => novaOS().aprovar()), RegraDeNegocioViolada)
+  test('passos fora do status esperado violam regra', async ({ assert }) => {
+    for (const passo of [
+      (os: OrdemServico) => os.recusar(),
+      (os: OrdemServico) => os.renegociar(),
+      (os: OrdemServico) => os.aguardarPagamento(),
+      (os: OrdemServico) => os.aguardarAprovacao(),
+      (os: OrdemServico) => os.iniciarExecucao(),
+      (os: OrdemServico) => os.finalizar(),
+      (os: OrdemServico) => os.entregar(),
+      (os: OrdemServico) => os.registrarDiagnostico([]),
+    ]) {
+      assert.instanceOf(await capturarErro(async () => passo(novaOS())), RegraDeNegocioViolada)
+    }
   })
 
-  test('gerarOrcamento sem itens viola regra', async ({ assert }) => {
+  test('diagnóstico sem itens e orçamento sem diagnóstico violam regra', async ({ assert }) => {
     const os = novaOS()
     os.iniciarDiagnostico()
-    assert.instanceOf(await capturarErro(async () => os.gerarOrcamento()), RegraDeNegocioViolada)
+    assert.instanceOf(
+      await capturarErro(async () => os.registrarDiagnostico([])),
+      RegraDeNegocioViolada
+    )
+    assert.instanceOf(await capturarErro(async () => os.aguardarAprovacao()), RegraDeNegocioViolada)
   })
 
-  test('entregar/finalizar em estado inválido viola regra', async ({ assert }) => {
-    assert.instanceOf(await capturarErro(async () => novaOS().finalizar()), RegraDeNegocioViolada)
-    assert.instanceOf(await capturarErro(async () => novaOS().entregar()), RegraDeNegocioViolada)
+  test('descrição do problema acima de 1000 caracteres é rejeitada', async ({ assert }) => {
+    const erro = await capturarErro(async () =>
+      OrdemServico.criar({
+        clienteId: 'c1',
+        veiculoId: 'v1',
+        descricaoDoProblema: 'x'.repeat(1001),
+      })
+    )
+    assert.instanceOf(erro, ErroDeValidacao)
+  })
+})
+
+test.group('Branches extras', () => {
+  test('Email.toString devolve o valor normalizado', ({ assert }) => {
+    assert.equal(String(Email.criar('A@B.COM')), 'a@b.com')
+  })
+
+  test('ServicoJwt.verificar rejeita token inválido', async ({ assert }) => {
+    assert.instanceOf(
+      await capturarErro(async () => servicoJwt.verificar('token-invalido')),
+      NaoAutenticado
+    )
   })
 })

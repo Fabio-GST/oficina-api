@@ -26,9 +26,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: oficina-config
+            - configMapRef:
+                name: oficina-infra
             - secretRef:
                 name: oficina-secrets
-          # Readiness consulta o banco (RDS): o pod só recebe tráfego do NLB
+          # Readiness consulta o banco (RDS): o pod só recebe tráfego do Ingress
           # quando consegue falar com o MySQL. Liveness é só o processo.
           readinessProbe:
             httpGet:

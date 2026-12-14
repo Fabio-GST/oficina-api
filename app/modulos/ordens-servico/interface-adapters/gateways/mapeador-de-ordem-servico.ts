@@ -16,6 +16,7 @@ export const MapeadorDeOrdemServico = {
       veiculoId: model.veiculoId,
       status: StatusOrdemServico.criar(model.status as StatusOS),
       prioridade: (model.prioridade as PrioridadeOS) ?? PrioridadeOS.NORMAL,
+      descricaoDoProblema: model.descricaoDoProblema ?? '',
       itens: model.itens.map((item) =>
         ItemOrdemServico.reconstituir({
           id: item.id,

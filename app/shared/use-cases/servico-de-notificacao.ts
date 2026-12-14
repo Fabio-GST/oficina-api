@@ -9,12 +9,10 @@ export interface ContextoNotificacao extends Record<string, unknown> {
 }
 
 /**
- * Porta de notificação. Abstrai o envio de avisos a clientes e ao almoxarife,
- * acionado por Políticas (ex.: "avisar cliente" ao finalizar a OS, alertar o
- * almoxarife quando o estoque atinge o mínimo). As implementações concretas
- * vivem na infraestrutura (log e e-mail/SMTP; selecionadas por configuração).
+ * Porta de notificação. Abstrai o envio de avisos ao cliente, acionado por
+ * Políticas a cada mudança de status da OS. As implementações concretas vivem
+ * na infraestrutura (log e e-mail/SMTP; selecionadas por configuração).
  */
 export interface ServicoDeNotificacao {
   notificarCliente(mensagem: string, contexto?: ContextoNotificacao): Promise<void>
-  notificarAlmoxarife(mensagem: string, contexto?: ContextoNotificacao): Promise<void>
 }

@@ -33,20 +33,30 @@ test.group('RepositorioDeOrdensServicoLucid', (group) => {
     return { clienteId: cliente.id, veiculoId: veiculo.id }
   }
 
+  const SERVICO = {
+    tipo: 'SERVICO' as const,
+    referenciaId: 'srv-1',
+    descricao: 'Troca de óleo',
+    precoUnitario: Dinheiro.deReais(120),
+    quantidade: 1,
+  }
+  const PECA = {
+    tipo: 'PECA' as const,
+    referenciaId: 'pc-1',
+    descricao: 'Óleo 5W30',
+    precoUnitario: Dinheiro.deReais(45),
+    quantidade: 2,
+  }
+
+  /** OS já diagnosticada (os itens vêm do diagnóstico). */
   function novaOSCom(clienteId: string, veiculoId: string) {
-    const os = OrdemServico.criar({ clienteId, veiculoId })
-    os.adicionarServico({
-      servicoId: 'srv-1',
-      descricao: 'Troca de óleo',
-      precoUnitario: Dinheiro.deReais(120),
-      quantidade: 1,
+    const os = OrdemServico.criar({
+      clienteId,
+      veiculoId,
+      descricaoDoProblema: 'Vazamento de óleo',
     })
-    os.adicionarPeca({
-      pecaId: 'pc-1',
-      descricao: 'Óleo 5W30',
-      precoUnitario: Dinheiro.deReais(45),
-      quantidade: 2,
-    })
+    os.iniciarDiagnostico()
+    os.registrarDiagnostico([SERVICO, PECA])
     return os
   }
 
@@ -59,9 +69,10 @@ test.group('RepositorioDeOrdensServicoLucid', (group) => {
     assert.exists(recuperada)
     assert.equal(recuperada!.clienteId, clienteId)
     assert.equal(recuperada!.veiculoId, veiculoId)
-    assert.equal(recuperada!.status.valor, StatusOS.RECEBIDA)
+    assert.equal(recuperada!.status.valor, StatusOS.EM_DIAGNOSTICO)
+    assert.equal(recuperada!.descricaoDoProblema, 'Vazamento de óleo')
     assert.lengthOf(recuperada!.itens, 2)
-    assert.lengthOf(recuperada!.historico, 1)
+    assert.lengthOf(recuperada!.historico, 2)
 
     const peca = recuperada!.itens.find((i) => i.tipo === 'PECA')
     assert.equal(peca!.referenciaId, 'pc-1')
@@ -72,38 +83,32 @@ test.group('RepositorioDeOrdensServicoLucid', (group) => {
   test('persiste as transições de status e o histórico', async ({ assert }) => {
     const { clienteId, veiculoId } = await criarClienteEVeiculo()
     const os = novaOSCom(clienteId, veiculoId)
-    os.iniciarDiagnostico()
-    os.gerarOrcamento()
-    os.aprovar()
+    os.aguardarAprovacao()
+    os.aguardarPagamento()
+    os.iniciarExecucao()
     await repositorio.salvar(os)
 
     const recuperada = await repositorio.buscarPorId(os.id)
     assert.equal(recuperada!.status.valor, StatusOS.EM_EXECUCAO)
-    // RECEBIDA + EM_DIAGNOSTICO + AGUARDANDO_APROVACAO + EM_EXECUCAO
-    assert.lengthOf(recuperada!.historico, 4)
+    // RECEBIDA + EM_DIAGNOSTICO + AGUARDANDO_APROVACAO + AGUARDANDO_PAGAMENTO + EM_EXECUCAO
+    assert.lengthOf(recuperada!.historico, 5)
   })
 
-  test('atualiza uma OS existente (itens substituídos)', async ({ assert }) => {
+  test('atualiza uma OS existente (itens da nova revisão substituem os antigos)', async ({
+    assert,
+  }) => {
     const { clienteId, veiculoId } = await criarClienteEVeiculo()
-    const os = OrdemServico.criar({ clienteId, veiculoId })
-    os.adicionarServico({
-      servicoId: 'srv-1',
-      descricao: 'Revisão',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
+    const os = novaOSCom(clienteId, veiculoId)
     await repositorio.salvar(os)
 
-    os.adicionarPeca({
-      pecaId: 'pc-2',
-      descricao: 'Filtro',
-      precoUnitario: Dinheiro.deReais(30),
-      quantidade: 1,
-    })
+    os.aguardarAprovacao()
+    os.renegociar()
+    os.registrarDiagnostico([SERVICO])
     await repositorio.salvar(os)
 
     const recuperada = await repositorio.buscarPorId(os.id)
-    assert.lengthOf(recuperada!.itens, 2)
+    assert.lengthOf(recuperada!.itens, 1)
+    assert.equal(recuperada!.orcamento().reais, 120)
   })
 
   test('lista as ordens de serviço', async ({ assert }) => {

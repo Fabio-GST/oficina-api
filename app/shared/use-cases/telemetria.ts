@@ -3,6 +3,10 @@ export type NomeEventoDeTelemetria =
   | 'OrdemServicoCriada'
   | 'OrdemServicoMudouStatus'
   | 'IntegracaoFalhou'
+  | 'SagaEncerrada'
+  | 'SagaCompensacaoIniciada'
+  | 'SagaPrazoVencido'
+  | 'FilaDeMensagens'
 
 /** Integrações externas cujas falhas são contabilizadas no painel. */
 export type IntegracaoExterna = 'email' | 'webhook'

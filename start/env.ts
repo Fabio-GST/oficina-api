@@ -40,10 +40,25 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   /*
   |----------------------------------------------------------
-  | Segredo dos webhooks (notificações de sistemas externos)
+  | Mensageria: "aws" (SNS + SQS) ou "memoria" (sem broker).
   |----------------------------------------------------------
   */
-  WEBHOOK_SECRET: Env.schema.string.optional(),
+  MENSAGERIA_DRIVER: Env.schema.enum.optional(['aws', 'memoria'] as const),
+  SNS_TOPICO_ARN: Env.schema.string.optional(),
+  SQS_FILA_URL: Env.schema.string.optional(),
+  SQS_DLQ_URL: Env.schema.string.optional(),
+  AWS_REGION: Env.schema.string.optional(),
+
+  /*
+  |----------------------------------------------------------
+  | Prazos da Saga, em minutos (ADR 0008). Vencido o prazo do
+  | passo, a Saga compensa o que já foi feito.
+  |----------------------------------------------------------
+  */
+  PRAZO_DIAGNOSTICO_MINUTOS: Env.schema.number.optional(),
+  PRAZO_APROVACAO_MINUTOS: Env.schema.number.optional(),
+  PRAZO_PAGAMENTO_MINUTOS: Env.schema.number.optional(),
+  PRAZO_RESPOSTA_MINUTOS: Env.schema.number.optional(),
 
   /*
   |----------------------------------------------------------
@@ -56,7 +71,6 @@ export default await Env.create(new URL('../', import.meta.url), {
   SMTP_USER: Env.schema.string.optional(),
   SMTP_PASSWORD: Env.schema.string.optional(),
   MAIL_FROM: Env.schema.string.optional(),
-  EMAIL_ALMOXARIFE: Env.schema.string.optional(),
 
   /*
   |----------------------------------------------------------

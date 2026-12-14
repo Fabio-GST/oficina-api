@@ -1,6 +1,6 @@
 # ADR 0005 — Padrão de comunicação: HTTP síncrono entre serviços, eventos de domínio dentro da aplicação
 
-- **Status:** Aceito
+- **Status:** Substituído em parte pelo [ADR 0009](./0009-mensageria-com-sns-e-sqs.md) (mensageria entre serviços, Fase 4)
 - **Data:** 2026-10-06
 
 ## Contexto

@@ -17,7 +17,15 @@
  * os *.spec.js compilados (e não os *.spec.ts da raiz).
  */
 import { spawnSync } from 'node:child_process'
-import { rmSync, existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs'
+import {
+  rmSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+} from 'node:fs'
 
 const DIR = 'build-cov'
 const LCOV_SRC = `${DIR}/coverage/lcov.info`
@@ -58,6 +66,10 @@ copyFileSync('package.json', `${DIR}/package.json`)
 if (existsSync('.env')) copyFileSync('.env', `${DIR}/.env`)
 // .env.test ativa o SQLite em memória para as suítes integration/functional.
 if (existsSync('.env.test')) copyFileSync('.env.test', `${DIR}/.env.test`)
+// Contrato das mensagens, validado nos testes da Saga.
+cpSync('docs/contratos', `${DIR}/docs/contratos`, { recursive: true })
+// O filtro da assinatura da fila é conferido contra o orquestrador.
+cpSync('terraform/variables.tf', `${DIR}/terraform/variables.tf`)
 
 // 3. Roda TODAS as suítes a partir do build-cov sob o c8 (cwd = build-cov):
 //    unit (sem banco) + integration e functional (SQLite em memória), para uma

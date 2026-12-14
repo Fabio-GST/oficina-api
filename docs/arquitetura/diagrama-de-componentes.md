@@ -1,5 +1,7 @@
 # Diagrama de componentes — visão de nuvem (Fase 3)
 
+> Arquitetura final com os três microsserviços: [Visão geral da Fase 4](./visao-geral-fase-4.md).
+
 Como os quatro repositórios se materializam na AWS (conta Academy Learner Lab, `us-east-1`),
 quem fala com quem e por onde passa a observabilidade. Cores: azul = `oficina-infra-k8s`,
 verde = `oficina-infra-db`, laranja = `oficina-auth-lambda`, roxo = `oficina-api`.

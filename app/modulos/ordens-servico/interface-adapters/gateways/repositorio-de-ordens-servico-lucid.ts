@@ -36,6 +36,7 @@ export class RepositorioDeOrdensServicoLucid implements RepositorioDeOrdensServi
         veiculoId: ordem.veiculoId,
         status: ordem.status.valor,
         prioridade: ordem.prioridade,
+        descricaoDoProblema: ordem.descricaoDoProblema,
         createdAt: ordem.criadaEm,
       },
       opc
