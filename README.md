@@ -163,7 +163,7 @@ O estado completo (passo, prazo, pilha de compensações e histórico) aparece n
 
 | Workflow | Gatilho | O que faz |
 | --- | --- | --- |
-| [`ci.yml`](./.github/workflows/ci.yml) | PR e push em `homolog`/`main` | lint, typecheck, testes (SQLite), build, build da imagem sem push, renderização dos overlays Kustomize e `terraform validate` |
+| [`ci.yml`](./.github/workflows/ci.yml) | PR e push em `homolog`/`main` | lint, typecheck, testes (SQLite), cobertura com gate de 99%, SonarCloud com Quality Gate, build, build da imagem sem push, renderização dos overlays Kustomize e `terraform validate` |
 | [`cd.yml`](./.github/workflows/cd.yml) | push em `homolog` (→ **hml**) e `main` (→ **prod**) | imagem no GHCR (`sha` + `hml`/`prod`); `terraform apply` da fila SQS, DLQ e assinatura no tópico ([`terraform/`](./terraform)); kubeconfig via SSM; ConfigMap `oficina-infra` (fila e tópico do SSM); Secret a partir do Secrets Manager; `kubectl apply`; Job de migração; `rollout status`; smoke test pelo API Gateway |
 
 ### Secrets e variáveis necessários no GitHub
@@ -181,6 +181,18 @@ para aprovação manual) e configure em cada um:
 | Variable (repositório) | Uso |
 | --- | --- |
 | `TF_STATE_BUCKET`, `TF_LOCK_TABLE` | Bucket S3 e tabela DynamoDB do state remoto (os mesmos dos outros repositórios); a chave é `oficina-api/<amb>.tfstate` |
+| `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY` | Organização e chave do projeto no SonarCloud |
+
+O secret de repositório `SONAR_TOKEN` (token do SonarCloud) habilita a análise no CI; sem ele o
+passo é pulado com um aviso.
+
+### Branches protegidas
+
+`main` e `homolog` só recebem alterações por pull request, com os três jobs do CI aprovados
+(`Lint, testes e build`, `Validar manifestos Kubernetes (Kustomize)` e `Validar Terraform`).
+Push direto e force push são bloqueados, inclusive para
+administradores. A mesma regra vale nos repositórios do Billing e do Execução, cada um com os
+seus jobs.
 
 As credenciais do banco (`DB_*`) **não** ficam no GitHub: o CD as lê do Secrets Manager
 `oficina/<ambiente>/db`, publicado pelo `oficina-infra-db`.
@@ -538,8 +550,20 @@ Billing fora do ar:
 npm run saga:subir && npm run test:bdd
 ```
 
-**Cobertura atual: 99,6% das linhas** (232 testes), medida sobre o build compilado por
-`scripts/gerar-cobertura.mjs`.
+### Evidência de cobertura
+
+Medida em 14/12/2026 com `npm run coverage:sonar` sobre o build compilado (232 testes):
+
+| Métrica | Cobertura |
+| --- | --- |
+| Linhas | **99,60%** |
+| Instruções | 99,59% |
+| Funções | 99,38% |
+| Ramos | 97,16% |
+
+O CI repete essa medição a cada PR e push. Ele falha se a cobertura de linhas ficar abaixo de
+99%, publica o `lcov.info` como artefato (`cobertura-lcov`) e o envia ao SonarCloud, onde o
+Quality Gate também precisa passar. O requisito da Fase 4 é de 80%.
 
 ### Banco de testes
 
@@ -554,9 +578,11 @@ autocontidas (ideais para CI). O ciclo é automatizado:
 
 ---
 
-## Análise de qualidade (SonarQube)
+## Análise de qualidade (SonarCloud e SonarQube local)
 
-Stack de análise estática (bugs, code smells, vulnerabilidades, duplicação e cobertura) via
+No CI, a análise roda no **SonarCloud** a cada PR, com Quality Gate (ver
+[Deploy automático](#deploy-automático-no-eks-cicd)). Para analisar localmente, sem conta, há uma
+stack de análise estática (bugs, code smells, vulnerabilidades, duplicação e cobertura) via
 Docker, isolada do runtime da aplicação (`docker-compose.sonar.yml`: SonarQube + Postgres +
 scanner).
 
