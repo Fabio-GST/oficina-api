@@ -68,5 +68,34 @@ jobs:
             echo "== overlays/$amb"
             kubectl kustomize "k8s/overlays/$amb" > "/tmp/$amb.yaml"
             grep -q "namespace: oficina-$amb" "/tmp/$amb.yaml"
-            grep -q "aws-load-balancer-type: nlb" "/tmp/$amb.yaml"
+            grep -q "kind: Ingress" "/tmp/$amb.yaml"
+            # O Traefik de cada namespace só atende Ingress sem classe declarada.
+            if grep -q "ingressClassName" "/tmp/$amb.yaml"; then
+              echo "::error::o Ingress não deve definir ingressClassName"
+              exit 1
+            fi
           done
+
+  terraform:
+    name: Validar Terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (sem backend)
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate -no-color

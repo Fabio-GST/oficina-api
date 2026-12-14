@@ -6,41 +6,50 @@ export enum StatusOS {
   RECEBIDA = 'RECEBIDA',
   EM_DIAGNOSTICO = 'EM_DIAGNOSTICO',
   AGUARDANDO_APROVACAO = 'AGUARDANDO_APROVACAO',
+  AGUARDANDO_PAGAMENTO = 'AGUARDANDO_PAGAMENTO',
   EM_EXECUCAO = 'EM_EXECUCAO',
   FINALIZADA = 'FINALIZADA',
   ENTREGUE = 'ENTREGUE',
   RECUSADA = 'RECUSADA',
+  CANCELADA = 'CANCELADA',
 }
 
 /**
- * Transições válidas entre estados. A partir de AGUARDANDO_APROVACAO há três
- * ramificações: aprovação (→ EM_EXECUCAO), recusa (→ RECUSADA, terminal) e
- * renegociação (→ EM_DIAGNOSTICO, que reabre a edição de itens/orçamento).
+ * Transições válidas entre estados (ADR 0008). O ciclo é conduzido pela Saga:
+ * diagnóstico (Execução), orçamento e pagamento (Billing), reserva e reparo
+ * (Execução). A partir de AGUARDANDO_APROVACAO há recusa (→ RECUSADA) e
+ * renegociação (→ EM_DIAGNOSTICO, nova revisão do diagnóstico). Antes do reparo
+ * começar a OS pode ser CANCELADA, como resultado de uma compensação.
  */
 const TRANSICOES: Record<StatusOS, StatusOS[]> = {
-  [StatusOS.RECEBIDA]: [StatusOS.EM_DIAGNOSTICO],
-  [StatusOS.EM_DIAGNOSTICO]: [StatusOS.AGUARDANDO_APROVACAO],
+  [StatusOS.RECEBIDA]: [StatusOS.EM_DIAGNOSTICO, StatusOS.CANCELADA],
+  [StatusOS.EM_DIAGNOSTICO]: [StatusOS.AGUARDANDO_APROVACAO, StatusOS.CANCELADA],
   [StatusOS.AGUARDANDO_APROVACAO]: [
-    StatusOS.EM_EXECUCAO,
+    StatusOS.AGUARDANDO_PAGAMENTO,
     StatusOS.RECUSADA,
     StatusOS.EM_DIAGNOSTICO,
+    StatusOS.CANCELADA,
   ],
+  [StatusOS.AGUARDANDO_PAGAMENTO]: [StatusOS.EM_EXECUCAO, StatusOS.CANCELADA],
   [StatusOS.EM_EXECUCAO]: [StatusOS.FINALIZADA],
   [StatusOS.FINALIZADA]: [StatusOS.ENTREGUE],
   [StatusOS.ENTREGUE]: [],
   [StatusOS.RECUSADA]: [],
+  [StatusOS.CANCELADA]: [],
 }
 
 /**
  * Prioridade de exibição na fila da oficina (menor = mais urgente):
- * Em Execução > Aguardando Aprovação > Diagnóstico > Recebida. Estados
- * terminais (Finalizada, Entregue, Recusada) ficam fora da fila.
+ * Em Execução > Aguardando Pagamento > Aguardando Aprovação > Diagnóstico >
+ * Recebida. Estados terminais (Finalizada, Entregue, Recusada, Cancelada) ficam
+ * fora da fila.
  */
 const PRIORIDADE_NA_FILA: Partial<Record<StatusOS, number>> = {
   [StatusOS.EM_EXECUCAO]: 0,
-  [StatusOS.AGUARDANDO_APROVACAO]: 1,
-  [StatusOS.EM_DIAGNOSTICO]: 2,
-  [StatusOS.RECEBIDA]: 3,
+  [StatusOS.AGUARDANDO_PAGAMENTO]: 1,
+  [StatusOS.AGUARDANDO_APROVACAO]: 2,
+  [StatusOS.EM_DIAGNOSTICO]: 3,
+  [StatusOS.RECEBIDA]: 4,
 }
 
 interface PropsStatus {

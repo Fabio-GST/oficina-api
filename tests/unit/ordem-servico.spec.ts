@@ -1,165 +1,135 @@
 import { test } from '@japa/runner'
 import { Dinheiro } from '#shared/entities/objetos-de-valor/dinheiro'
-import { OrdemServico } from '#modulos/ordens-servico/entities/ordem-servico'
+import {
+  OrdemServico,
+  type ItemDiagnosticado,
+} from '#modulos/ordens-servico/entities/ordem-servico'
 import { StatusOS } from '#modulos/ordens-servico/entities/objetos-de-valor/status-ordem-servico'
+import { PrioridadeOS } from '#modulos/ordens-servico/entities/objetos-de-valor/prioridade-os'
+import { StatusDaOrdemAlterado } from '#modulos/ordens-servico/entities/eventos/status-da-ordem-alterado'
+import { OrdemServicoAberta } from '#modulos/ordens-servico/entities/eventos/ordem-servico-aberta'
+
+const ITENS: ItemDiagnosticado[] = [
+  {
+    tipo: 'SERVICO',
+    referenciaId: 's1',
+    descricao: 'Troca de óleo',
+    precoUnitario: Dinheiro.deReais(120),
+    quantidade: 1,
+  },
+  {
+    tipo: 'PECA',
+    referenciaId: 'p1',
+    descricao: 'Óleo 5W30',
+    precoUnitario: Dinheiro.deReais(45),
+    quantidade: 4,
+  },
+]
 
 function novaOrdem() {
-  return OrdemServico.criar({ clienteId: 'cliente-1', veiculoId: 'veiculo-1' })
+  return OrdemServico.criar({
+    clienteId: 'cliente-1',
+    veiculoId: 'veiculo-1',
+    descricaoDoProblema: '  Barulho na suspensão  ',
+  })
+}
+
+/** Status percorridos, na ordem, pelos eventos de domínio emitidos. */
+function transicoes(ordem: OrdemServico) {
+  return ordem
+    .extrairEventos()
+    .filter((evento): evento is StatusDaOrdemAlterado => evento instanceof StatusDaOrdemAlterado)
+    .map((evento) => `${evento.de}>${evento.para}`)
 }
 
 test.group('OrdemServico (agregado)', () => {
-  test('nasce no status RECEBIDA com orçamento zero', ({ assert }) => {
+  test('nasce RECEBIDA, sem itens, e emite OrdemServicoAberta', ({ assert }) => {
     const ordem = novaOrdem()
     assert.equal(ordem.status.valor, StatusOS.RECEBIDA)
+    assert.equal(ordem.prioridade, PrioridadeOS.NORMAL)
+    assert.equal(ordem.descricaoDoProblema, 'Barulho na suspensão')
     assert.equal(ordem.orcamento().centavos, 0)
     assert.lengthOf(ordem.historico, 1)
+    const [evento] = ordem.extrairEventos()
+    assert.instanceOf(evento, OrdemServicoAberta)
   })
 
-  test('compõe o orçamento somando serviços e peças', ({ assert }) => {
+  test('o diagnóstico define os itens e o orçamento', ({ assert }) => {
     const ordem = novaOrdem()
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Troca de óleo',
-      precoUnitario: Dinheiro.deReais(120),
-      quantidade: 1,
-    })
-    ordem.adicionarPeca({
-      pecaId: 'p1',
-      descricao: 'Óleo 5W30',
-      precoUnitario: Dinheiro.deReais(45),
-      quantidade: 4,
-    })
+    ordem.iniciarDiagnostico()
+    ordem.registrarDiagnostico(ITENS)
     // 120 + (45 * 4) = 300
     assert.equal(ordem.orcamento().reais, 300)
     assert.lengthOf(ordem.itens, 2)
   })
 
-  test('aprova a OS apenas quando aguardando aprovação', ({ assert }) => {
+  test('uma nova revisão do diagnóstico substitui os itens', ({ assert }) => {
     const ordem = novaOrdem()
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
-    assert.throws(() => ordem.aprovar()) // ainda em RECEBIDA
-
-    ordem.transitarPara(StatusOS.EM_DIAGNOSTICO)
-    ordem.transitarPara(StatusOS.AGUARDANDO_APROVACAO)
-    ordem.aprovar()
-
-    assert.equal(ordem.status.valor, StatusOS.EM_EXECUCAO)
-    assert.isAbove(ordem.extrairEventos().length, 0)
-  })
-
-  test('não permite adicionar itens após sair da fase editável', ({ assert }) => {
-    const ordem = novaOrdem()
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
-    ordem.transitarPara(StatusOS.EM_DIAGNOSTICO)
-    ordem.transitarPara(StatusOS.AGUARDANDO_APROVACAO)
-    ordem.aprovar() // EM_EXECUCAO
-
-    assert.throws(() =>
-      ordem.adicionarServico({
-        servicoId: 's2',
-        descricao: 'Outro',
-        precoUnitario: Dinheiro.deReais(50),
-        quantidade: 1,
-      })
-    )
-  })
-
-  test('fluxo completo via comandos emite os eventos do ciclo de vida', ({ assert }) => {
-    const ordem = novaOrdem()
-    ordem.extrairEventos() // descarta ordem-servico.aberta
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
     ordem.iniciarDiagnostico()
-    ordem.gerarOrcamento()
-    ordem.aprovar()
+    ordem.registrarDiagnostico(ITENS)
+    ordem.aguardarAprovacao()
+    ordem.renegociar()
+    ordem.registrarDiagnostico([ITENS[0]])
+    assert.equal(ordem.orcamento().reais, 120)
+    assert.equal(ordem.status.valor, StatusOS.EM_DIAGNOSTICO)
+  })
+
+  test('caminho feliz emite uma transição por passo, até ENTREGUE', ({ assert }) => {
+    const ordem = novaOrdem()
+    ordem.extrairEventos()
+    ordem.iniciarDiagnostico()
+    ordem.registrarDiagnostico(ITENS)
+    ordem.aguardarAprovacao()
+    ordem.aguardarPagamento()
+    ordem.iniciarExecucao()
     ordem.finalizar()
     ordem.entregar()
-    const nomes = ordem.extrairEventos().map((e) => e.nome)
-    assert.deepEqual(nomes, [
-      'ordem-servico.diagnostico-iniciado',
-      'ordem-servico.orcamento-gerado',
-      'ordem-servico.aprovada',
-      'ordem-servico.finalizada',
-      'ordem-servico.veiculo-entregue',
+
+    assert.deepEqual(transicoes(ordem), [
+      'RECEBIDA>EM_DIAGNOSTICO',
+      'EM_DIAGNOSTICO>AGUARDANDO_APROVACAO',
+      'AGUARDANDO_APROVACAO>AGUARDANDO_PAGAMENTO',
+      'AGUARDANDO_PAGAMENTO>EM_EXECUCAO',
+      'EM_EXECUCAO>FINALIZADA',
+      'FINALIZADA>ENTREGUE',
     ])
-    assert.equal(ordem.status.valor, StatusOS.ENTREGUE)
+    assert.lengthOf(ordem.historico, 7)
   })
 
-  test('recusa leva a OS para RECUSADA e emite evento', ({ assert }) => {
+  test('recusa leva a OS para RECUSADA', ({ assert }) => {
     const ordem = novaOrdem()
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
     ordem.iniciarDiagnostico()
-    ordem.gerarOrcamento()
-    ordem.extrairEventos()
+    ordem.registrarDiagnostico(ITENS)
+    ordem.aguardarAprovacao()
     ordem.recusar()
     assert.equal(ordem.status.valor, StatusOS.RECUSADA)
-    assert.equal(ordem.extrairEventos()[0].nome, 'ordem-servico.recusada')
+    assert.isFalse(ordem.podeSerCancelada)
   })
 
-  test('renegociação volta para EM_DIAGNOSTICO e reabre a edição', ({ assert }) => {
+  test('cancelamento só antes da execução', ({ assert }) => {
     const ordem = novaOrdem()
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
     ordem.iniciarDiagnostico()
-    ordem.gerarOrcamento()
-    ordem.renegociar()
-    assert.equal(ordem.status.valor, StatusOS.EM_DIAGNOSTICO)
-    // edição reaberta: consegue adicionar novo item
-    ordem.adicionarServico({
-      servicoId: 's2',
-      descricao: 'Outro',
-      precoUnitario: Dinheiro.deReais(50),
-      quantidade: 1,
-    })
-    assert.lengthOf(ordem.itens, 2)
-  })
+    ordem.cancelar()
+    assert.equal(ordem.status.valor, StatusOS.CANCELADA)
 
-  test('não gera orçamento sem itens', ({ assert }) => {
-    const ordem = novaOrdem()
-    ordem.iniciarDiagnostico()
-    assert.throws(() => ordem.gerarOrcamento())
+    const emExecucao = novaOrdem()
+    emExecucao.iniciarDiagnostico()
+    emExecucao.registrarDiagnostico(ITENS)
+    emExecucao.aguardarAprovacao()
+    emExecucao.aguardarPagamento()
+    emExecucao.iniciarExecucao()
+    assert.throws(() => emExecucao.cancelar(), /não pode ser cancelada/)
   })
 
   test('calcula a duração de execução após finalizar', ({ assert }) => {
     const ordem = novaOrdem()
     assert.isNull(ordem.duracaoExecucaoMinutos())
-
-    ordem.adicionarServico({
-      servicoId: 's1',
-      descricao: 'Serviço',
-      precoUnitario: Dinheiro.deReais(100),
-      quantidade: 1,
-    })
-    ordem.transitarPara(StatusOS.EM_DIAGNOSTICO)
-    ordem.transitarPara(StatusOS.AGUARDANDO_APROVACAO)
-    ordem.transitarPara(StatusOS.EM_EXECUCAO)
-    ordem.transitarPara(StatusOS.FINALIZADA)
-
-    const duracao = ordem.duracaoExecucaoMinutos()
-    assert.isNotNull(duracao)
-    assert.isAtLeast(duracao as number, 0)
+    ordem.iniciarDiagnostico()
+    ordem.registrarDiagnostico(ITENS)
+    ordem.aguardarAprovacao()
+    ordem.aguardarPagamento()
+    ordem.iniciarExecucao()
+    ordem.finalizar()
+    assert.isAtLeast(ordem.duracaoExecucaoMinutos()!, 0)
   })
 })

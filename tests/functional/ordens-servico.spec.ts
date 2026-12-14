@@ -1,147 +1,150 @@
+import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
-import { prepararBanco, logarComoAdmin } from '#tests/helpers/banco'
-import { gerarCpf } from '#tests/helpers/dados'
+import { logarComoAdmin } from '#tests/helpers/banco'
+import { abrirOrdem, passos, prepararSaga, publicada, responder, sagaDa } from '#tests/helpers/saga'
 
 test.group('HTTP Ordens de Serviço', (group) => {
-  prepararBanco(group, { comAdmin: true })
+  prepararSaga(group, { comAdmin: true })
 
-  async function cenario(client: any, autenticar: any) {
-    const cliente = await autenticar(
-      client.post('/customers').json({ nome: 'Cli', documento: gerarCpf() })
-    )
-    const veiculo = await autenticar(
-      client.post('/vehicles').json({
-        clienteId: cliente.body().id,
-        placa: 'ABC1D23',
-        marca: 'Fiat',
-        modelo: 'Uno',
-        ano: 2020,
-      })
-    )
-    const servico = await autenticar(
-      client.post('/services').json({ nome: 'Troca de óleo', preco: 120 })
-    )
-    const peca = await autenticar(
-      client.post('/parts').json({ nome: 'Óleo', preco: 45, quantidadeEstoque: 10 })
-    )
-    return {
-      clienteId: cliente.body().id,
-      veiculoId: veiculo.body().id,
-      servicoId: servico.body().id,
-      pecaId: peca.body().id,
-    }
-  }
-
-  test('cria OS, adiciona serviço e peça e consulta', async ({ client, assert }) => {
+  test('abre a OS com descrição do problema e inicia a Saga', async ({ client, assert }) => {
     const { autenticar } = await logarComoAdmin(client)
-    const c = await cenario(client, autenticar)
+    const base = await abrirOrdem()
+    const ordem = (await autenticar(client.get(`/work-orders/${base.ordemId}`))).body()
 
-    const os = await autenticar(
-      client.post('/work-orders').json({ clienteId: c.clienteId, veiculoId: c.veiculoId })
+    const resposta = await autenticar(
+      client.post('/work-orders').json({ clienteId: ordem.clienteId, veiculoId: ordem.veiculoId })
     )
-    os.assertStatus(201)
-    const id = os.body().id
-
-    const comServico = await autenticar(
-      client.post(`/work-orders/${id}/services`).json({ servicoId: c.servicoId, quantidade: 1 })
-    )
-    comServico.assertStatus(200)
-    assert.equal(comServico.body().orcamento, 120)
-
-    const comPeca = await autenticar(
-      client.post(`/work-orders/${id}/parts`).json({ pecaId: c.pecaId, quantidade: 2 })
-    )
-    comPeca.assertStatus(200)
-    assert.equal(comPeca.body().orcamento, 210)
-
-    const show = await autenticar(client.get(`/work-orders/${id}`))
-    show.assertStatus(200)
-
-    const index = await autenticar(client.get('/work-orders'))
-    index.assertStatus(200)
+    resposta.assertStatus(201)
+    assert.equal(resposta.body().descricaoDoProblema, '')
+    assert.lengthOf(resposta.body().itens, 0)
+    const saga = await sagaDa(resposta.body().id)
+    assert.equal(saga!.passo, 'DIAGNOSTICO')
   })
 
-  test('fluxo de recusa do orçamento', async ({ client, assert }) => {
+  test('lista a fila: pagamento antes de recebida; terminais ficam fora', async ({
+    client,
+    assert,
+  }) => {
     const { autenticar } = await logarComoAdmin(client)
-    const c = await cenario(client, autenticar)
-    const os = await autenticar(
-      client.post('/work-orders').json({
-        clienteId: c.clienteId,
-        veiculoId: c.veiculoId,
-        servicos: [{ servicoId: c.servicoId, quantidade: 1 }],
-      })
-    )
-    const id = os.body().id
+    const recebida = await abrirOrdem()
+    const recebidaDepois = await abrirOrdem()
+    const pagando = await abrirOrdem()
+    await passos.ateAguardarPagamento(pagando)
+    const cancelada = await abrirOrdem()
+    await responder('DiagnosticoFalhou', cancelada, { motivo: 'Sem peça no mercado' })
 
-    await autenticar(client.post(`/work-orders/${id}/diagnosis`))
-    await autenticar(client.post(`/work-orders/${id}/quote`))
-    const recusa = await autenticar(client.post(`/work-orders/${id}/refusal`))
-    recusa.assertStatus(200)
-    assert.equal(recusa.body().status, 'RECUSADA')
+    const fila = await autenticar(client.get('/work-orders'))
+    fila.assertStatus(200)
+    const ids = fila.body().map((o: { id: string }) => o.id)
+    // Mesmo status: as mais antigas primeiro (abertas no mesmo segundo, empatam).
+    assert.equal(ids[0], pagando.ordemId)
+    assert.sameMembers(ids.slice(1), [recebida.ordemId, recebidaDepois.ordemId])
   })
 
-  test('fluxo de renegociação', async ({ client, assert }) => {
+  test('renegociação responde 202 com a nova revisão', async ({ client, assert }) => {
     const { autenticar } = await logarComoAdmin(client)
-    const c = await cenario(client, autenticar)
-    const os = await autenticar(
-      client.post('/work-orders').json({
-        clienteId: c.clienteId,
-        veiculoId: c.veiculoId,
-        servicos: [{ servicoId: c.servicoId, quantidade: 1 }],
-      })
-    )
-    const id = os.body().id
+    const ordem = await abrirOrdem()
+    await passos.diagnosticar(ordem)
+    await passos.orcar(ordem)
 
-    await autenticar(client.post(`/work-orders/${id}/diagnosis`))
-    await autenticar(client.post(`/work-orders/${id}/quote`))
-    const reneg = await autenticar(client.post(`/work-orders/${id}/renegotiation`))
-    reneg.assertStatus(200)
-    assert.equal(reneg.body().status, 'EM_DIAGNOSTICO')
+    const resposta = await autenticar(client.post(`/work-orders/${ordem.ordemId}/renegotiation`))
+    resposta.assertStatus(202)
+    assert.equal(resposta.body().status, 'EM_DIAGNOSTICO')
+    assert.equal(resposta.body().saga.revisao, 2)
+
+    const deNovo = await autenticar(client.post(`/work-orders/${ordem.ordemId}/renegotiation`))
+    deNovo.assertStatus(422)
   })
 
-  test('ciclo de vida completo pelos endpoints dedicados', async ({ client, assert }) => {
+  test('cancelamento inicia as compensações; depois da fila é recusado', async ({
+    client,
+    assert,
+  }) => {
     const { autenticar } = await logarComoAdmin(client)
-    const c = await cenario(client, autenticar)
-    const os = await autenticar(
-      client.post('/work-orders').json({
-        clienteId: c.clienteId,
-        veiculoId: c.veiculoId,
-        servicos: [{ servicoId: c.servicoId, quantidade: 1 }],
-      })
-    )
-    const id = os.body().id
+    const ordem = await abrirOrdem()
+    const { orcamentoId } = await passos.ateAguardarPagamento(ordem)
 
-    await autenticar(client.post(`/work-orders/${id}/diagnosis`))
-    await autenticar(client.post(`/work-orders/${id}/quote`))
-    const aprovacao = await autenticar(client.post(`/work-orders/${id}/approval`))
-    aprovacao.assertStatus(200)
-    const finalizacao = await autenticar(client.post(`/work-orders/${id}/completion`))
-    finalizacao.assertStatus(200)
-    const entrega = await autenticar(client.post(`/work-orders/${id}/delivery`))
-    entrega.assertStatus(200)
-    assert.equal(entrega.body().status, 'ENTREGUE')
+    const resposta = await autenticar(
+      client.post(`/work-orders/${ordem.ordemId}/cancellation`).json({ motivo: 'Cliente desistiu' })
+    )
+    resposta.assertStatus(202)
+    assert.equal(resposta.body().status, 'AGUARDANDO_PAGAMENTO')
+    assert.equal(resposta.body().saga.estado, 'COMPENSANDO')
+    assert.equal((await publicada('CancelarOrcamento')).dados.motivo, 'Cliente desistiu')
+
+    await responder('OrcamentoCancelado', ordem, { orcamentoId })
+    await responder('DiagnosticoCancelado', ordem)
+    const cancelada = await autenticar(client.get(`/work-orders/${ordem.ordemId}`))
+    assert.equal(cancelada.body().status, 'CANCELADA')
+    assert.equal(cancelada.body().saga.motivo, 'Cliente desistiu')
+
+    const emExecucao = await abrirOrdem()
+    const andamento = await passos.ateAguardarPagamento(emExecucao)
+    await passos.pagar(emExecucao, andamento.pagamentoId)
+    await passos.enfileirar(emExecucao)
+    const recusado = await autenticar(
+      client.post(`/work-orders/${emExecucao.ordemId}/cancellation`)
+    )
+    recusado.assertStatus(422)
+  })
+
+  test('entrega antes de finalizar é recusada', async ({ client }) => {
+    const { autenticar } = await logarComoAdmin(client)
+    const ordem = await abrirOrdem()
+    const resposta = await autenticar(client.post(`/work-orders/${ordem.ordemId}/delivery`))
+    resposta.assertStatus(422)
   })
 
   test('payload inválido retorna 422', async ({ client }) => {
     const { autenticar } = await logarComoAdmin(client)
     const r = await autenticar(client.post('/work-orders').json({ clienteId: 'nao-uuid' }))
     r.assertStatus(422)
-  })
-
-  test('OS inexistente retorna 404', async ({ client }) => {
-    const { autenticar } = await logarComoAdmin(client)
-    const r = await autenticar(client.get('/work-orders/11111111-1111-1111-1111-111111111111'))
-    r.assertStatus(404)
-  })
-
-  test('acompanhamento público (tracking) não exige token', async ({ client, assert }) => {
-    const { autenticar } = await logarComoAdmin(client)
-    const c = await cenario(client, autenticar)
-    const os = await autenticar(
-      client.post('/work-orders').json({ clienteId: c.clienteId, veiculoId: c.veiculoId })
+    const longa = await autenticar(
+      client.post('/work-orders').json({
+        clienteId: randomUUID(),
+        veiculoId: randomUUID(),
+        descricaoDoProblema: 'x'.repeat(1001),
+      })
     )
-    const tracking = await client.get(`/work-orders/${os.body().id}/tracking`)
-    tracking.assertStatus(200)
-    assert.equal(tracking.body().status, 'RECEBIDA')
+    longa.assertStatus(422)
+  })
+
+  test('OS inexistente retorna 404 em consulta, renegociação, cancelamento e entrega', async ({
+    client,
+  }) => {
+    const { autenticar } = await logarComoAdmin(client)
+    const id = randomUUID()
+    ;(await autenticar(client.get(`/work-orders/${id}`))).assertStatus(404)
+    ;(await autenticar(client.post(`/work-orders/${id}/renegotiation`))).assertStatus(404)
+    ;(await autenticar(client.post(`/work-orders/${id}/cancellation`))).assertStatus(404)
+    ;(await autenticar(client.post(`/work-orders/${id}/delivery`))).assertStatus(404)
+    ;(await client.get(`/work-orders/${id}/tracking`)).assertStatus(404)
+  })
+
+  test('rotas da Fase 3 que saíram do OS Service não existem mais', async ({ client }) => {
+    const { autenticar } = await logarComoAdmin(client)
+    const ordem = await abrirOrdem()
+    for (const rota of [
+      `/work-orders/${ordem.ordemId}/approval`,
+      `/work-orders/${ordem.ordemId}/budget-decision`,
+      `/work-orders/${ordem.ordemId}/charge`,
+    ]) {
+      ;(await autenticar(client.post(rota))).assertStatus(404)
+    }
+    ;(await autenticar(client.get('/services'))).assertStatus(404)
+    ;(await autenticar(client.get('/parts'))).assertStatus(404)
+  })
+
+  test('tempo médio de execução considera as OS finalizadas', async ({ client, assert }) => {
+    const { autenticar } = await logarComoAdmin(client)
+    const ordem = await abrirOrdem()
+    const { pagamentoId } = await passos.ateAguardarPagamento(ordem)
+    await passos.pagar(ordem, pagamentoId)
+    await passos.enfileirar(ordem)
+    await responder('ExecucaoFinalizada', ordem, { finalizadaEm: new Date().toISOString() })
+
+    const metrica = await autenticar(client.get('/metrics/average-execution-time'))
+    metrica.assertStatus(200)
+    assert.equal(metrica.body().ordensConsideradas, 1)
   })
 })

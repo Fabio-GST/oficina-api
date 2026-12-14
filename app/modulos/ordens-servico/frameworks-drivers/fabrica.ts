@@ -1,45 +1,51 @@
 import type { ApplicationService } from '@adonisjs/core/types'
 import { UnidadeDeTrabalhoLucid } from '#shared/frameworks-drivers/unidade-de-trabalho'
+import { CaixaDeSaidaSql } from '#shared/frameworks-drivers/banco/caixa-de-saida-sql'
+import { RelogioDoSistema } from '#shared/frameworks-drivers/relogio-do-sistema'
+import { registroDeFalhasLog } from '#shared/frameworks-drivers/falhas/registro-de-falhas-log'
 import { RepositorioDeClientesLucid } from '#modulos/clientes/interface-adapters/gateways/repositorio-de-clientes-lucid'
 import { RepositorioDeVeiculosLucid } from '#modulos/veiculos/interface-adapters/gateways/repositorio-de-veiculos-lucid'
-import { RepositorioDeServicosLucid } from '#modulos/servicos/interface-adapters/gateways/repositorio-de-servicos-lucid'
-import { RepositorioDePecasLucid } from '#modulos/estoque/interface-adapters/gateways/repositorio-de-pecas-lucid'
-import { ReservarPeca } from '#modulos/estoque/use-cases/reservar-peca'
+import { PRAZOS_PADRAO, type PrazosDaSaga } from '../entities/saga/saga-da-ordem.js'
 import { RepositorioDeOrdensServicoLucid } from '../interface-adapters/gateways/repositorio-de-ordens-servico-lucid.js'
+import { RepositorioDeSagasSql } from '../interface-adapters/gateways/repositorio-de-sagas-sql.js'
 import { PortalDeClientesAdapter } from '../interface-adapters/gateways/acl/portal-de-clientes-adapter.js'
 import { PortalDeVeiculosAdapter } from '../interface-adapters/gateways/acl/portal-de-veiculos-adapter.js'
-import { PortalDeCatalogoDeServicosAdapter } from '../interface-adapters/gateways/acl/portal-de-catalogo-de-servicos-adapter.js'
-import { PortalDeEstoqueAdapter } from '../interface-adapters/gateways/acl/portal-de-estoque-adapter.js'
 import { CriarOrdemServico } from '../use-cases/criar-ordem-servico.js'
-import { ProcessarDecisaoOrcamento } from '../use-cases/processar-decisao-orcamento.js'
-import { AdicionarServicoNaOrdem, AdicionarPecaNaOrdem } from '../use-cases/gerir-itens.js'
+import { EntregarVeiculo } from '../use-cases/gerir-status.js'
+import { EmissorDaSaga } from '../use-cases/saga/comandos.js'
 import {
-  AlterarStatusDaOrdem,
-  AprovarOrdemServico,
-  IniciarDiagnostico,
-  GerarOrcamento,
-  RecusarOrdemServico,
+  CancelarOrdemServico,
+  ReagirAoEventoDaSaga,
   RenegociarOrdemServico,
-  FinalizarOrdemServico,
-  EntregarVeiculo,
-} from '../use-cases/gerir-status.js'
+  VerificarPrazosDaSaga,
+} from '../use-cases/saga/orquestrador.js'
 import {
   DetalharOrdem,
   ListarOrdens,
   ConsultarAndamento,
   CalcularTempoMedioExecucao,
 } from '../use-cases/consultas.js'
-import {
-  ListarMinhasOrdens,
-  DetalharMinhaOrdem,
-  AprovarMinhaOrdem,
-  RecusarMinhaOrdem,
-} from '../use-cases/portal-do-cliente.js'
+import { ListarMinhasOrdens, DetalharMinhaOrdem } from '../use-cases/portal-do-cliente.js'
+
+/** Prazos da Saga: os padrões, ajustáveis por variável de ambiente (minutos). */
+async function prazosConfigurados(): Promise<PrazosDaSaga> {
+  const { default: env } = await import('#start/env')
+  return {
+    diagnosticoMinutos: env.get('PRAZO_DIAGNOSTICO_MINUTOS', PRAZOS_PADRAO.diagnosticoMinutos),
+    aprovacaoMinutos: env.get('PRAZO_APROVACAO_MINUTOS', PRAZOS_PADRAO.aprovacaoMinutos),
+    pagamentoMinutos: env.get('PRAZO_PAGAMENTO_MINUTOS', PRAZOS_PADRAO.pagamentoMinutos),
+    respostaMinutos: env.get('PRAZO_RESPOSTA_MINUTOS', PRAZOS_PADRAO.respostaMinutos),
+  }
+}
 
 /** Composition root do módulo: registra adaptadores e casos de uso no container. */
 export function registrarOrdensServico(app: ApplicationService) {
   const c = app.container
   c.singleton(RepositorioDeOrdensServicoLucid, () => new RepositorioDeOrdensServicoLucid())
+  c.singleton(
+    RepositorioDeSagasSql,
+    async () => new RepositorioDeSagasSql(await prazosConfigurados())
+  )
 
   // Adapters ACL para os contextos vizinhos
   c.singleton(
@@ -51,13 +57,13 @@ export function registrarOrdensServico(app: ApplicationService) {
     async (r) => new PortalDeVeiculosAdapter(await r.make(RepositorioDeVeiculosLucid))
   )
   c.singleton(
-    PortalDeCatalogoDeServicosAdapter,
-    async (r) => new PortalDeCatalogoDeServicosAdapter(await r.make(RepositorioDeServicosLucid))
-  )
-  c.singleton(
-    PortalDeEstoqueAdapter,
+    EmissorDaSaga,
     async (r) =>
-      new PortalDeEstoqueAdapter(await r.make(RepositorioDePecasLucid), await r.make(ReservarPeca))
+      new EmissorDaSaga(
+        await r.make(CaixaDeSaidaSql),
+        await r.make(PortalDeClientesAdapter),
+        await r.make(PortalDeVeiculosAdapter)
+      )
   )
 
   c.bind(
@@ -65,67 +71,64 @@ export function registrarOrdensServico(app: ApplicationService) {
     async (r) =>
       new CriarOrdemServico(
         await r.make(RepositorioDeOrdensServicoLucid),
+        await r.make(RepositorioDeSagasSql),
         await r.make(PortalDeClientesAdapter),
         await r.make(PortalDeVeiculosAdapter),
-        await r.make(PortalDeCatalogoDeServicosAdapter),
-        await r.make(PortalDeEstoqueAdapter),
-        await r.make(UnidadeDeTrabalhoLucid)
+        await r.make(EmissorDaSaga),
+        await r.make(UnidadeDeTrabalhoLucid),
+        await r.make(RelogioDoSistema)
       )
   )
+
+  // Orquestrador da Saga
+  const dependenciasDaSaga = async (r: typeof c) =>
+    [
+      await r.make(RepositorioDeSagasSql),
+      await r.make(RepositorioDeOrdensServicoLucid),
+      await r.make(EmissorDaSaga),
+      await r.make(UnidadeDeTrabalhoLucid),
+      await r.make(RelogioDoSistema),
+    ] as const
   c.bind(
-    AdicionarServicoNaOrdem,
-    async (r) =>
-      new AdicionarServicoNaOrdem(
-        await r.make(RepositorioDeOrdensServicoLucid),
-        await r.make(PortalDeCatalogoDeServicosAdapter)
-      )
+    ReagirAoEventoDaSaga,
+    async () => new ReagirAoEventoDaSaga(...(await dependenciasDaSaga(c)), registroDeFalhasLog)
   )
+  for (const CasoDeUso of [
+    RenegociarOrdemServico,
+    CancelarOrdemServico,
+    VerificarPrazosDaSaga,
+  ] as const) {
+    c.bind(CasoDeUso, async () => new CasoDeUso(...(await dependenciasDaSaga(c))))
+  }
+
   c.bind(
-    AdicionarPecaNaOrdem,
+    EntregarVeiculo,
     async (r) =>
-      new AdicionarPecaNaOrdem(
+      new EntregarVeiculo(
         await r.make(RepositorioDeOrdensServicoLucid),
-        await r.make(PortalDeEstoqueAdapter),
+        await r.make(RepositorioDeSagasSql),
+        await r.make(CaixaDeSaidaSql),
         await r.make(UnidadeDeTrabalhoLucid)
       )
   )
 
-  const simples = [
-    AlterarStatusDaOrdem,
-    AprovarOrdemServico,
-    ProcessarDecisaoOrcamento,
-    IniciarDiagnostico,
-    GerarOrcamento,
-    RecusarOrdemServico,
-    RenegociarOrdemServico,
-    FinalizarOrdemServico,
-    EntregarVeiculo,
-    DetalharOrdem,
+  // Consultas
+  for (const CasoDeUso of [DetalharOrdem, DetalharMinhaOrdem] as const) {
+    c.bind(
+      CasoDeUso,
+      async (r) =>
+        new CasoDeUso(
+          await r.make(RepositorioDeOrdensServicoLucid),
+          await r.make(RepositorioDeSagasSql)
+        )
+    )
+  }
+  for (const CasoDeUso of [
     ListarOrdens,
     ConsultarAndamento,
     CalcularTempoMedioExecucao,
     ListarMinhasOrdens,
-    DetalharMinhaOrdem,
-  ] as const
-  for (const CasoDeUso of simples) {
+  ] as const) {
     c.bind(CasoDeUso, async (r) => new CasoDeUso(await r.make(RepositorioDeOrdensServicoLucid)))
   }
-
-  // Portal do cliente: confere a posse da OS e delega ao comando administrativo.
-  c.bind(
-    AprovarMinhaOrdem,
-    async (r) =>
-      new AprovarMinhaOrdem(
-        await r.make(RepositorioDeOrdensServicoLucid),
-        await r.make(AprovarOrdemServico)
-      )
-  )
-  c.bind(
-    RecusarMinhaOrdem,
-    async (r) =>
-      new RecusarMinhaOrdem(
-        await r.make(RepositorioDeOrdensServicoLucid),
-        await r.make(RecusarOrdemServico)
-      )
-  )
 }

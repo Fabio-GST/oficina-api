@@ -13,6 +13,13 @@ FROM base AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# A especificação OpenAPI é extraída das anotações dos controllers (.ts), que não
+# existem na imagem final: é gerada aqui e segue no build como swagger.json.
+# As variáveis são só para o framework iniciar; nenhuma vai para a imagem.
+RUN NODE_ENV=development PORT=3333 HOST=localhost LOG_LEVEL=silent \
+    APP_KEY=chave-usada-apenas-durante-o-build JWT_SECRET=nao-usado-no-build \
+    DB_HOST=localhost DB_PORT=3306 DB_USER=build DB_DATABASE=build \
+    npm run docs:gerar
 RUN node ace build
 
 # --- Imagem de produção ---

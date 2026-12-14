@@ -6,7 +6,10 @@ import url from 'node:url'
  * rotas e dos comentários dos controllers, servida em `/docs` (Swagger UI).
  */
 const descricaoLinguagemUbiqua = `
-MVP do **Sistema Integrado de Atendimento e Execução de Serviços** de uma oficina mecânica.
+**OS Service** do Sistema Integrado de Atendimento e Execução de Serviços de uma oficina mecânica.
+Abre a Ordem de Serviço, mantém clientes e veículos e **orquestra a Saga** que coordena o
+Execução Service (diagnóstico, peças e fila) e o Billing Service (orçamento e pagamento no
+Mercado Pago) por mensagens assíncronas (SNS/SQS).
 As URLs REST seguem convenção em inglês; o domínio e esta documentação usam a **Linguagem Ubíqua** em português.
 
 ## Agregados e entidades
@@ -17,21 +20,20 @@ As URLs REST seguem convenção em inglês; o domínio e esta documentação usa
 | **ItemOrdemServico** | Linha de serviço ou peça dentro da OS |
 | **Cliente** | Dono do veículo; identificado por **Documento** (CPF/CNPJ) |
 | **Veiculo** | Identificado por **Placa**; vinculável a um Cliente |
-| **Servico** | Item de catálogo (preço, tempo estimado, ativo/inativo) |
-| **Peca** | Insumo de estoque com reserva e baixa |
-| **SolicitacaoDeCompra** | Pedido ao fornecedor quando o estoque está abaixo do mínimo |
-| **Pagamento / Cobrança** | Financeiro da OS (desconto, quitação, Nota Fiscal) |
+| **SagaDaOrdem** | Estado da transação distribuída da OS: passo atual, prazo e pilha de compensações |
 | **Usuario** | Operador administrativo do sistema (autenticação JWT) |
 
 ## Objetos de valor
 
-**Documento** (CPF/CNPJ) · **Placa** · **Dinheiro** · **StatusOrdemServico** · **PrioridadeOS** · **QuantidadeEstoque**
+**Documento** (CPF/CNPJ) · **Placa** · **Dinheiro** · **StatusOrdemServico** · **PrioridadeOS**
 
 ## Ciclo de vida da Ordem de Serviço
 
-\`RECEBIDA\` → \`EM_DIAGNOSTICO\` → \`AGUARDANDO_APROVACAO\` → (\`EM_EXECUCAO\` | \`RECUSADA\` | renegociação volta a \`EM_DIAGNOSTICO\`) → \`FINALIZADA\` → \`ENTREGUE\`
+\`RECEBIDA\` → \`EM_DIAGNOSTICO\` → \`AGUARDANDO_APROVACAO\` → \`AGUARDANDO_PAGAMENTO\` → \`EM_EXECUCAO\` → \`FINALIZADA\` → \`ENTREGUE\`
 
-Prioridades: \`NORMAL\`, \`ALTA\`. Status de pagamento: \`PENDENTE\`, \`PARCIAL\`, \`QUITADO\`.
+Desvios: \`RECUSADA\` (orçamento recusado, expirado ou pagamento não concluído) e \`CANCELADA\` (cancelamento pela oficina ou falha de um serviço), ambos depois de concluídas as compensações da Saga. A renegociação volta a OS para \`EM_DIAGNOSTICO\`.
+
+Prioridades: \`NORMAL\`, \`ALTA\`. As rotas que movem a Saga respondem **202 Accepted**: o resultado chega pelas mensagens dos outros serviços e aparece em \`GET /work-orders/:id\` (campo \`saga\`).
 
 ## Mapeamento rota → domínio
 
@@ -39,12 +41,8 @@ Prioridades: \`NORMAL\`, \`ALTA\`. Status de pagamento: \`PENDENTE\`, \`PARCIAL\
 | --- | --- |
 | \`/customers\` | Cliente |
 | \`/vehicles\` | Veículo |
-| \`/services\` | Serviço |
-| \`/parts\` | Peça / Insumo |
-| \`/purchase-orders\` | Solicitação de Compra |
 | \`/work-orders\` | Ordem de Serviço |
 | \`/work-orders/:id/tracking\` | Acompanhamento da OS (público) |
-| \`/payments\` | Pagamento / Cobrança |
 | \`/auth/*\`, \`/me\` | Usuário / Autenticação |
 | \`/metrics/average-execution-time\` | Tempo médio de execução das OS |
 

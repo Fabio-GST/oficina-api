@@ -31,6 +31,7 @@ function osFinalizada(inicio: DateTime, minutos: number) {
     veiculoId: 'v1',
     status: StatusOrdemServico.criar(StatusOS.FINALIZADA),
     prioridade: PrioridadeOS.NORMAL,
+    descricaoDoProblema: '',
     itens: [],
     historico: [
       { status: StatusOS.EM_EXECUCAO, ocorridoEm: inicio },

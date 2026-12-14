@@ -10,6 +10,6 @@ export class PortalDeClientesAdapter implements PortalDeClientes {
 
   async obterCliente(id: string): Promise<ClienteDaOrdem | null> {
     const cliente = await this.clientes.buscarPorId(id)
-    return cliente ? { id: cliente.id } : null
+    return cliente ? { id: cliente.id, nome: cliente.nome, email: cliente.email } : null
   }
 }

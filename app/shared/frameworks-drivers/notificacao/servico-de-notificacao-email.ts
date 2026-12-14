@@ -9,8 +9,6 @@ import { descreverErro, TelemetriaNula, type Telemetria } from '#shared/use-case
 export interface OpcoesDeEmail {
   /** Endereço usado no campo "from" das mensagens. */
   remetente: string
-  /** Destino dos alertas de estoque; sem ele, o aviso cai no log. */
-  emailAlmoxarife?: string
 }
 
 /**
@@ -34,10 +32,6 @@ export class ServicoDeNotificacaoEmail implements ServicoDeNotificacao {
       mensagem,
       contexto
     )
-  }
-
-  async notificarAlmoxarife(mensagem: string, contexto?: ContextoNotificacao): Promise<void> {
-    await this.enviar(this.opcoes.emailAlmoxarife, 'Alerta de estoque', mensagem, contexto)
   }
 
   private async enviar(

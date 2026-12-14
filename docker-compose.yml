@@ -37,7 +37,9 @@ services:
       DB_DATABASE: oficina
       JWT_SECRET: ${JWT_SECRET:-troque-este-segredo-em-producao}
       JWT_EXPIRES_IN: 1h
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-troque-este-segredo-de-webhook}
+      # "memoria" roda o OS Service isolado (as mensagens ficam no outbox e não
+      # saem do processo); a Saga ponta a ponta com LocalStack é a etapa 6.
+      MENSAGERIA_DRIVER: ${MENSAGERIA_DRIVER:-memoria}
       # "log" para dev; "email" exige as variáveis SMTP_* (ver .env.example).
       NOTIFICACAO_DRIVER: ${NOTIFICACAO_DRIVER:-log}
     ports:

@@ -31,3 +31,12 @@ yarn-error.log
 
 # Platform specific
 .DS_Store
+
+# Terraform
+.terraform
+*.tfstate
+*.tfstate.*
+backend.hcl
+
+# Especificação OpenAPI gerada antes do build (npm run docs:gerar)
+swagger.json

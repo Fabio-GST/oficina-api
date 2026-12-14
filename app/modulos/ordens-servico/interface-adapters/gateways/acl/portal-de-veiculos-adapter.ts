@@ -10,6 +10,14 @@ export class PortalDeVeiculosAdapter implements PortalDeVeiculos {
 
   async obterVeiculo(id: string): Promise<VeiculoDaOrdem | null> {
     const veiculo = await this.veiculos.buscarPorId(id)
-    return veiculo ? { id: veiculo.id, clienteId: veiculo.clienteId } : null
+    if (!veiculo) return null
+    return {
+      id: veiculo.id,
+      clienteId: veiculo.clienteId,
+      placa: veiculo.placa.valor,
+      marca: veiculo.marca,
+      modelo: veiculo.modelo,
+      ano: veiculo.ano,
+    }
   }
 }

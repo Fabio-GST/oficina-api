@@ -1,6 +1,8 @@
 # Configuração NÃO sensível da API. Conexão com o banco (DB_*), chaves e
 # segredos vêm do Secret `oficina-secrets`, montado pelo CD a partir do AWS
-# Secrets Manager (oficina/<ambiente>/db) e dos secrets do GitHub.
+# Secrets Manager (oficina/<ambiente>/db) e dos secrets do GitHub. A fila e o
+# tópico da Saga vêm do ConfigMap `oficina-infra`, montado pelo CD a partir do
+# SSM.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -13,6 +15,17 @@ data:
   LOG_LEVEL: 'info'
   DB_CONNECTION: 'mysql'
   JWT_EXPIRES_IN: '1h'
+  # Saga (ADR 0008): mensagens pelo SNS/SQS do ambiente; os pods usam a role do
+  # nó (LabRole) para publicar e consumir.
+  MENSAGERIA_DRIVER: 'aws'
+  AWS_REGION: 'us-east-1'
+  # Prazos de cada espera da Saga, em minutos: diagnóstico (3 dias), decisão do
+  # cliente (8 dias, além dos 7 do orçamento), pagamento (2 dias) e resposta
+  # automática de um serviço (30 min).
+  PRAZO_DIAGNOSTICO_MINUTOS: '4320'
+  PRAZO_APROVACAO_MINUTOS: '11520'
+  PRAZO_PAGAMENTO_MINUTOS: '2880'
+  PRAZO_RESPOSTA_MINUTOS: '30'
   # "log" registra as notificações no stdout; "email" envia via SMTP
   # (credenciais no Secret).
   NOTIFICACAO_DRIVER: 'log'

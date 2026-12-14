@@ -1,8 +1,14 @@
 import { test } from '@japa/runner'
 import type { Transporter } from 'nodemailer'
 import { ServicoDeNotificacaoEmail } from '#shared/frameworks-drivers/notificacao/servico-de-notificacao-email'
-import { NotificarClienteSobreOS } from '#politicas/notificar-cliente-sobre-os'
-import type { EventoDeDominio } from '#shared/entities/evento-de-dominio'
+import {
+  AVISOS_DE_STATUS,
+  NotificarAberturaDaOS,
+  NotificarClienteSobreOS,
+} from '#politicas/notificar-cliente-sobre-os'
+import { OrdemServicoAberta } from '#modulos/ordens-servico/entities/eventos/ordem-servico-aberta'
+import { StatusDaOrdemAlterado } from '#modulos/ordens-servico/entities/eventos/status-da-ordem-alterado'
+import { StatusOS } from '#modulos/ordens-servico/entities/objetos-de-valor/status-ordem-servico'
 
 interface EmailEnviado {
   from: string
@@ -57,48 +63,56 @@ test.group('ServicoDeNotificacaoEmail', () => {
       destinatarioEmail: 'maria@teste.com',
     })
   })
-
-  test('alerta do almoxarife vai para o e-mail configurado', async ({ assert }) => {
-    const { transporte, enviados } = transporteFake()
-    const servico = new ServicoDeNotificacaoEmail(transporte, {
-      remetente: 'oficina@teste.com',
-      emailAlmoxarife: 'almoxarife@teste.com',
-    })
-
-    await servico.notificarAlmoxarife('Estoque abaixo do mínimo.')
-
-    assert.lengthOf(enviados, 1)
-    assert.equal(enviados[0].to, 'almoxarife@teste.com')
-  })
 })
 
-test.group('NotificarClienteSobreOS com destinatário', () => {
-  test('enriquece a notificação com nome e e-mail do cliente da OS', async ({ assert }) => {
+test.group('Avisos ao cliente sobre a OS', () => {
+  function notificacaoFake() {
     const notificacoes: { mensagem: string; contexto?: Record<string, unknown> }[] = []
     const notificacao = {
       notificarCliente: async (mensagem: string, contexto?: Record<string, unknown>) => {
         notificacoes.push({ mensagem, contexto })
       },
-      notificarAlmoxarife: async () => {},
     }
+    return { notificacao, notificacoes }
+  }
 
-    const politica = new NotificarClienteSobreOS(
-      'ordem-servico.aprovada',
-      'Aprovado!',
-      notificacao,
-      async (ordemId) => (ordemId === 'os-1' ? { nome: 'Maria', email: 'maria@teste.com' } : null)
+  test('enriquece o aviso de status com nome e e-mail do cliente da OS', async ({ assert }) => {
+    const { notificacao, notificacoes } = notificacaoFake()
+    const politica = new NotificarClienteSobreOS(notificacao, async (ordemId) =>
+      ordemId === 'os-1' ? { nome: 'Maria', email: 'maria@teste.com' } : null
     )
 
-    const evento = {
-      nome: 'ordem-servico.aprovada',
-      ocorridoEm: new Date(),
-      ordemServicoId: 'os-1',
-    } satisfies EventoDeDominio & { ordemServicoId: string }
-
-    await politica.manipular(evento)
+    assert.equal(politica.evento, 'ordem-servico.status-alterado')
+    await politica.manipular(
+      new StatusDaOrdemAlterado(
+        'os-1',
+        StatusOS.AGUARDANDO_APROVACAO,
+        StatusOS.AGUARDANDO_PAGAMENTO
+      )
+    )
 
     assert.lengthOf(notificacoes, 1)
+    assert.equal(notificacoes[0].mensagem, AVISOS_DE_STATUS[StatusOS.AGUARDANDO_PAGAMENTO])
     assert.equal(notificacoes[0].contexto?.destinatarioEmail, 'maria@teste.com')
     assert.equal(notificacoes[0].contexto?.destinatarioNome, 'Maria')
+  })
+
+  test('abertura da OS avisa o cliente; sem resolvedor, segue sem destinatário', async ({
+    assert,
+  }) => {
+    const { notificacao, notificacoes } = notificacaoFake()
+    const politica = new NotificarAberturaDaOS(notificacao)
+
+    assert.equal(politica.evento, 'ordem-servico.aberta')
+    await politica.manipular(new OrdemServicoAberta('os-1', 'c-1', 'v-1'))
+
+    assert.equal(notificacoes[0].mensagem, AVISOS_DE_STATUS[StatusOS.RECEBIDA])
+    assert.isUndefined(notificacoes[0].contexto?.destinatarioEmail)
+  })
+
+  test('há um aviso para cada status da OS', ({ assert }) => {
+    for (const status of Object.values(StatusOS)) {
+      assert.isString(AVISOS_DE_STATUS[status])
+    }
   })
 })

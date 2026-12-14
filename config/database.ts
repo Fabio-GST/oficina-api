@@ -16,6 +16,8 @@ const dbConfig = defineConfig({
         user: env.get('DB_USER'),
         password: env.get('DB_PASSWORD'),
         database: env.get('DB_DATABASE'),
+        // Datas lidas e gravadas em UTC (outbox, Saga e prazos comparam instantes).
+        timezone: 'Z',
       },
       migrations: {
         naturalSort: true,
