@@ -52,7 +52,10 @@ export class EmissorDaSaga {
     }
   }
 
-  /** Publica as mudanças da OS (integração) e encaminha os eventos de domínio. */
+  /**
+   * Publica as mudanças da OS (integração) e encaminha os eventos de domínio da
+   * OS e da Saga às políticas locais.
+   */
   async registrarMudancas(ordem: OrdemServico, saga: SagaDaOrdem, causadaPor?: string) {
     const contexto = this.contexto(saga, causadaPor)
     const eventos = ordem.extrairEventos()
@@ -81,7 +84,7 @@ export class EmissorDaSaga {
         }
       }
     }
-    await publicarEventos(eventos)
+    await publicarEventos([...eventos, ...saga.extrairEventos()])
   }
 
   private contexto(saga: SagaDaOrdem, causadaPor?: string): ContextoDaSaga {

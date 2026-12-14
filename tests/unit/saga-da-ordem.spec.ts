@@ -8,6 +8,11 @@ import {
   SagaDaOrdem,
   type ComandoDaSaga,
 } from '#modulos/ordens-servico/entities/saga/saga-da-ordem'
+import {
+  CompensacaoDaSagaIniciada,
+  PrazoDaSagaVencido,
+  SagaEncerrada,
+} from '#modulos/ordens-servico/entities/eventos/eventos-da-saga'
 
 const INICIO = new Date('2026-12-14T12:00:00.000Z')
 const minutos = (n: number) => new Date(INICIO.getTime() + n * 60_000)
@@ -340,5 +345,75 @@ test.group('SagaDaOrdem: prazos', () => {
       diagnosticoMinutos: 5,
     })
     assert.deepEqual(saga.prazoDoPasso, minutos(5))
+  })
+})
+
+test.group('SagaDaOrdem: eventos de domínio para a telemetria', () => {
+  test('caminho feliz: só SagaEncerrada CONCLUIDA, com a duração total', ({ assert }) => {
+    const saga = ate(PassoDaSaga.EXECUCAO)
+    assert.deepEqual(saga.extrairEventos(), [])
+    saga.execucaoFinalizada(minutos(90))
+    const [evento, ...outros] = saga.extrairEventos()
+    assert.lengthOf(outros, 0)
+    assert.instanceOf(evento, SagaEncerrada)
+    assert.equal(evento.nome, 'saga.encerrada')
+    assert.include(evento as SagaEncerrada, {
+      sagaId: saga.id,
+      ordemServicoId: 'os-1',
+      estado: EstadoDaSaga.CONCLUIDA,
+      desfecho: null,
+      motivo: null,
+      duracaoMs: 90 * 60_000,
+    })
+    assert.deepEqual(evento.ocorridoEm, minutos(90))
+  })
+
+  test('falha: CompensacaoDaSagaIniciada no passo que falhou e, ao fim, SagaEncerrada COMPENSADA', ({
+    assert,
+  }) => {
+    const saga = ate(PassoDaSaga.PAGAMENTO)
+    const comandos = saga.pagamentoRecusado(PAGAMENTO, 'saldo', minutos(5))
+    const [compensacao] = saga.extrairEventos()
+    assert.instanceOf(compensacao, CompensacaoDaSagaIniciada)
+    assert.include(compensacao as CompensacaoDaSagaIniciada, {
+      nome: 'saga.compensacao-iniciada',
+      passo: PassoDaSaga.PAGAMENTO,
+      ordemServicoId: 'os-1',
+    })
+    assert.match((compensacao as CompensacaoDaSagaIniciada).motivo, /saldo/)
+
+    responderCompensacoes(saga, comandos)
+    const [encerrada] = saga.extrairEventos() as SagaEncerrada[]
+    assert.equal(encerrada.estado, EstadoDaSaga.COMPENSADA)
+    assert.equal(encerrada.desfecho, 'CANCELADA')
+    assert.match(encerrada.motivo!, /saldo/)
+  })
+
+  test('falha na compensação também encerra a Saga', ({ assert }) => {
+    const saga = ate(PassoDaSaga.RESERVA)
+    saga.reservaFalhou([], INICIO)
+    saga.extrairEventos()
+    saga.falharNaCompensacao('cartão cancelado', minutos(1))
+    const [encerrada] = saga.extrairEventos() as SagaEncerrada[]
+    assert.equal(encerrada.estado, EstadoDaSaga.FALHA_NA_COMPENSACAO)
+  })
+
+  test('prazo vencido registra o passo parado e o atraso', ({ assert }) => {
+    const saga = iniciar()
+    saga.diagnosticoConcluido(1, INICIO)
+    const vencimento = minutos(PRAZOS_PADRAO.respostaMinutos)
+    assert.deepEqual(saga.prazoVencido(minutos(1)), [])
+    assert.deepEqual(saga.extrairEventos(), [])
+
+    saga.prazoVencido(new Date(vencimento.getTime() + 7000))
+    const [prazo, compensacao] = saga.extrairEventos()
+    assert.instanceOf(prazo, PrazoDaSagaVencido)
+    assert.include(prazo as PrazoDaSagaVencido, {
+      nome: 'saga.prazo-vencido',
+      passo: PassoDaSaga.ORCAMENTO,
+      estado: EstadoDaSaga.EM_ANDAMENTO,
+      atrasoMs: 7000,
+    })
+    assert.instanceOf(compensacao, CompensacaoDaSagaIniciada)
   })
 })

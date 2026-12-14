@@ -1,6 +1,6 @@
 {
-  "name": "Oficina — Tech Challenge Fase 3",
-  "description": "RFC 0004: latência da API, CPU/memória do EKS, volume e tempo de OS, falhas de integração, logs correlacionados.",
+  "name": "Oficina — Tech Challenge Fase 4",
+  "description": "OS Service, Billing e Execução: APM por serviço, Saga, mensageria (filas e DLQ), Kubernetes, negócio e logs.",
   "permissions": "PUBLIC_READ_WRITE",
   "pages": [
     {
@@ -166,6 +166,343 @@
             "legend": {
               "enabled": true
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Saga e mensageria",
+      "description": "Desfecho e duração das Sagas, compensações, prazos vencidos e profundidade das filas e DLQs",
+      "widgets": [
+        {
+          "title": "Sagas encerradas por estado (24h)",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.pie"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT count(*) FROM SagaEncerrada FACET estado SINCE 1 day ago"
+              }
+            ],
+            "facet": {
+              "showOtherSeries": false
+            },
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Sagas concluídas com sucesso (%)",
+          "layout": {
+            "column": 5,
+            "row": 1,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT percentage(count(*), WHERE estado = 'CONCLUIDA') AS 'Concluídas' FROM SagaEncerrada SINCE 1 day ago COMPARE WITH 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Falhas na compensação (ação manual)",
+          "layout": {
+            "column": 9,
+            "row": 1,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT count(*) AS 'Sagas' FROM SagaEncerrada WHERE estado = 'FALHA_NA_COMPENSACAO' SINCE 7 days ago"
+              }
+            ],
+            "thresholds": [
+              {
+                "alertSeverity": "CRITICAL",
+                "value": 1
+              }
+            ]
+          }
+        },
+        {
+          "title": "Duração das Sagas concluídas p50/p95 (horas)",
+          "layout": {
+            "column": 1,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT percentile(duracaoMs / 3600000, 50, 95) FROM SagaEncerrada WHERE estado = 'CONCLUIDA' TIMESERIES AUTO SINCE 7 days ago"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Compensações iniciadas por passo",
+          "layout": {
+            "column": 7,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT count(*) FROM SagaCompensacaoIniciada FACET passo SINCE 7 days ago"
+              }
+            ],
+            "facet": {
+              "showOtherSeries": false
+            }
+          }
+        },
+        {
+          "title": "Prazos vencidos por passo (Sagas paradas)",
+          "layout": {
+            "column": 1,
+            "row": 7,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.stacked-bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT count(*) FROM SagaPrazoVencido FACET passo TIMESERIES AUTO SINCE 1 day ago"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Últimas Sagas compensadas ou com falha",
+          "layout": {
+            "column": 7,
+            "row": 7,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT timestamp, ordemServicoId, estado, desfecho, motivo FROM SagaEncerrada WHERE estado != 'CONCLUIDA' SINCE 7 days ago LIMIT 50"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Mensagens na DLQ por serviço",
+          "layout": {
+            "column": 1,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT max(visiveis) FROM FilaDeMensagens WHERE fila = 'dlq' FACET servico TIMESERIES AUTO SINCE 1 day ago"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            },
+            "thresholds": {
+              "isLabelVisible": true,
+              "thresholds": [
+                {
+                  "value": 1,
+                  "severity": "critical"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "title": "Backlog das filas (aguardando e em processamento)",
+          "layout": {
+            "column": 7,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.area"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT max(visiveis) AS 'aguardando', max(emProcessamento) AS 'em processamento' FROM FilaDeMensagens WHERE fila = 'principal' FACET servico TIMESERIES AUTO SINCE 1 day ago"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Microsserviços",
+      "description": "Throughput, erros e latência dos três serviços e o rastreamento distribuído pelas mensagens",
+      "widgets": [
+        {
+          "title": "Throughput por serviço (req/min)",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT rate(count(*), 1 minute) FROM Transaction WHERE appName RLIKE 'oficina-(api|billing-service|execucao-service)-.*' AND transactionType = 'Web' FACET appName TIMESERIES AUTO"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Taxa de erro por serviço (%)",
+          "layout": {
+            "column": 7,
+            "row": 1,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT percentage(count(*), WHERE error IS true) FROM Transaction WHERE appName RLIKE 'oficina-(api|billing-service|execucao-service)-.*' FACET appName TIMESERIES AUTO"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Latência p95 por serviço (ms)",
+          "layout": {
+            "column": 1,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT percentile(duration * 1000, 95) FROM Transaction WHERE appName RLIKE 'oficina-(api|billing-service|execucao-service)-.*' AND transactionType = 'Web' FACET appName TIMESERIES AUTO"
+              }
+            ],
+            "legend": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "title": "Mensagens processadas (trace distribuído)",
+          "layout": {
+            "column": 7,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT count(*) AS 'mensagens', average(duration * 1000) AS 'ms (média)', percentage(count(*), WHERE error IS true) AS '% erro' FROM Transaction WHERE appName RLIKE 'oficina-(api|billing-service|execucao-service)-.*' AND name LIKE 'OtherTransaction/Mensageria/%' FACET appName, name SINCE 1 day ago LIMIT 50"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Traces que cruzam serviços",
+          "layout": {
+            "column": 1,
+            "row": 7,
+            "width": 12,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountId": 0,
+                "query": "SELECT uniqueCount(appName) AS 'serviços', count(*) AS 'spans', latest(timestamp) AS 'último' FROM Span WHERE appName RLIKE 'oficina-(api|billing-service|execucao-service)-.*' FACET trace.id SINCE 1 hour ago LIMIT 20"
+              }
+            ]
           }
         }
       ]

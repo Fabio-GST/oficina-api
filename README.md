@@ -489,6 +489,15 @@ importáveis, consultas NRQL e as condições de alerta estão em
   OS, `OrdemServicoMudouStatus { de, para, duracaoMs }` a cada transição (derivado de
   `historico_status_os`) e `IntegracaoFalhou { integracao: email, erro }` quando o SMTP
   falha. Falhas ao processar uma mensagem da fila vão para o log com o contexto da mensagem.
+- **Saga e mensageria (Fase 4)**: `SagaEncerrada { estado, desfecho, duracaoMs }`,
+  `SagaCompensacaoIniciada { passo }` e `SagaPrazoVencido { passo, atrasoMs }`, publicados depois
+  do commit a partir dos eventos de domínio da Saga, e `FilaDeMensagens { fila, visiveis }`, que
+  mede a fila e a DLQ a cada minuto nos três serviços. Alimentam a página _Saga e mensageria_ do
+  dashboard e os alertas de **mensagens na DLQ**, **Saga parada** e **falha na compensação**.
+- **Trace distribuído entre os serviços**: o contexto do trace vai como atributo das mensagens no
+  SNS/SQS e é retomado pelo consumidor, então a Saga de uma OS aparece como um único trace com
+  spans do OS Service, do Billing e do Execução
+  ([detalhes](./docs/observabilidade/README.md#rastreamento-distribuído-pela-saga)).
 - **Logs com `trace.id`**: `@newrelic/pino-enricher` acrescenta `trace.id`/`span.id` às linhas JSON
   do pino, coletadas pelo `nri-bundle` do cluster (repo `oficina-infra-k8s`).
 

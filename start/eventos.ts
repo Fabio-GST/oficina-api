@@ -11,6 +11,9 @@
 | Mapa evento → política:
 |   ordem-servico.aberta          → avisar cliente + telemetria OrdemServicoCriada
 |   ordem-servico.status-alterado → avisar cliente + telemetria OrdemServicoMudouStatus
+|   saga.encerrada                → telemetria SagaEncerrada
+|   saga.compensacao-iniciada     → telemetria SagaCompensacaoIniciada
+|   saga.prazo-vencido            → telemetria SagaPrazoVencido
 |
 */
 
@@ -28,6 +31,11 @@ import {
   RegistrarCriacaoDaOS,
   RegistrarMudancaDeStatusDaOS,
 } from '#politicas/registrar-telemetria-da-os'
+import {
+  RegistrarCompensacaoDaSaga,
+  RegistrarEncerramentoDaSaga,
+  RegistrarPrazoVencidoDaSaga,
+} from '#politicas/registrar-telemetria-da-saga'
 
 const detalharOrdem = async (id: string) => {
   const casoDeUso = await app.container.make(DetalharOrdem)
@@ -55,3 +63,8 @@ barramentoDeEventos.registrar(
 // Relic. Volume diário de OS e tempo por status (derivado do histórico).
 barramentoDeEventos.registrar(new RegistrarCriacaoDaOS(telemetria))
 barramentoDeEventos.registrar(new RegistrarMudancaDeStatusDaOS(detalharOrdem, telemetria))
+
+// Saga (etapa 8): duração e desfecho, compensações por passo e prazos vencidos.
+barramentoDeEventos.registrar(new RegistrarEncerramentoDaSaga(telemetria))
+barramentoDeEventos.registrar(new RegistrarCompensacaoDaSaga(telemetria))
+barramentoDeEventos.registrar(new RegistrarPrazoVencidoDaSaga(telemetria))

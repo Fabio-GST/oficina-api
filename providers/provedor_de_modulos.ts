@@ -9,6 +9,7 @@ import { RelogioDoSistema } from '#shared/frameworks-drivers/relogio-do-sistema'
 import { ProcessadorDeMensagens } from '#shared/use-cases/processador-de-mensagens'
 import { PublicarPendentes } from '#shared/use-cases/publicar-pendentes'
 import { ConsumirMensagens } from '#shared/use-cases/consumir-mensagens'
+import { MonitorarFilas, type FilaMonitorada } from '#shared/use-cases/monitorar-filas'
 import type { PublicadorDeMensagens } from '#shared/use-cases/caixa-de-saida'
 import { PublicadorEmMemoria } from '#shared/frameworks-drivers/mensageria/publicador-em-memoria'
 import { Trabalhador } from '#shared/frameworks-drivers/mensageria/trabalhador'
@@ -88,7 +89,8 @@ export default class ProvedorDeModulos {
   /**
    * Com o servidor HTTP no ar, inicia os laços de segundo plano:
    * - prazos: compensa as Sagas com o passo vencido e apaga mensagens antigas;
-   * - com a mensageria real: publicador da caixa de saída e consumidor da fila.
+   * - com a mensageria real: publicador da caixa de saída, consumidor da fila e
+   *   medição da fila e da DLQ para a telemetria.
    */
   async ready() {
     if (this.app.getEnvironment() !== 'web') return
@@ -135,6 +137,24 @@ export default class ProvedorDeModulos {
         new Trabalhador('consumidor', () => consumirMensagens.executar(), {
           intervaloMs: 0,
           esperaAposErroMs: 5000,
+          aoFalhar,
+        })
+      )
+
+      // Profundidade da fila e da DLQ para o painel e o alerta de mensagens na
+      // DLQ (etapa 8). Sem a URL da DLQ, mede só a fila principal.
+      const { MedidorSqs } = await import('#shared/frameworks-drivers/mensageria/medidor-sqs')
+      const { telemetria } = await import('#shared/frameworks-drivers/telemetria/fabrica')
+      const filas: FilaMonitorada[] = [
+        { papel: 'principal', medidor: new MedidorSqs(env.get('SQS_FILA_URL')!) },
+      ]
+      const dlq = env.get('SQS_DLQ_URL')
+      if (dlq) filas.push({ papel: 'dlq', medidor: new MedidorSqs(dlq) })
+      const monitorarFilas = new MonitorarFilas('os', filas, telemetria)
+      this.trabalhadores.push(
+        new Trabalhador('filas', () => monitorarFilas.executar(), {
+          intervaloMs: 60_000,
+          esperaAposErroMs: 60_000,
           aoFalhar,
         })
       )

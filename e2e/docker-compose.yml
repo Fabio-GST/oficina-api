@@ -78,6 +78,7 @@ services:
       DB_PASSWORD: root
       DB_DATABASE: oficina
       SQS_FILA_URL: http://localstack:4566/000000000000/oficina-os-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-os-local-dlq
       NOTIFICACAO_DRIVER: log
     command: sh -c "node ace migration:run --force && node ace db:seed && node bin/server.js"
     ports:
@@ -97,6 +98,7 @@ services:
       DB_PASSWORD: billing
       DB_DATABASE: billing
       SQS_FILA_URL: http://localstack:4566/000000000000/oficina-billing-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-billing-local-dlq
       URL_PUBLICA: http://localhost:4334
       # Sem token do Mercado Pago o Billing usa o gateway simulado; o segredo
       # abaixo libera a rota que confirma ou recusa o pagamento.
@@ -115,6 +117,7 @@ services:
       ARMAZEM_DRIVER: dynamodb
       DYNAMODB_TABELA: oficina-execucao-local
       SQS_FILA_URL: http://localstack:4566/000000000000/oficina-execucao-local
+      SQS_DLQ_URL: http://localstack:4566/000000000000/oficina-execucao-local-dlq
     ports:
       - '4335:3333'
     depends_on:

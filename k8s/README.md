@@ -78,6 +78,7 @@ kubectl -n $NS create secret generic oficina-secrets \
 AMB=hml; ler() { aws ssm get-parameter --name "$1" --query Parameter.Value --output text; }; \
 kubectl -n oficina-$AMB create configmap oficina-infra \
   --from-literal=SQS_FILA_URL="$(ler /oficina/$AMB/os/fila-url)" \
+  --from-literal=SQS_DLQ_URL="$(ler /oficina/$AMB/os/dlq-url)" \
   --from-literal=SNS_TOPICO_ARN="$(ler /oficina/$AMB/eventos/topico-arn)" \
   --dry-run=client -o yaml | kubectl apply -f -
 ```

@@ -9,7 +9,7 @@
 #    repo oficina-infra-db.
 # 3. Deploy: credenciais temporárias do Learner Lab (secrets do GitHub — expiram
 #    a cada sessão; ver README) → kubeconfig do cluster cujo nome está no SSM
-#    (/oficina/eks/nome) → ConfigMap `oficina-infra` (fila e tópico do SSM) →
+#    (/oficina/eks/nome) → ConfigMap `oficina-infra` (fila, DLQ e tópico do SSM) →
 #    Secret do Kubernetes montado a partir do Secrets Manager (oficina/<amb>/db)
 #    e dos secrets do GitHub → `kustomize build | kubectl apply` → Job de
 #    migração → rollout → smoke test pelo API Gateway.
@@ -168,6 +168,7 @@ jobs:
             echo "namespace=$NAMESPACE"
             echo "gateway=$GATEWAY"
             echo "fila=$(ler "/oficina/${AMBIENTE}/os/fila-url")"
+            echo "dlq=$(ler "/oficina/${AMBIENTE}/os/dlq-url")"
             echo "topico=$(ler "/oficina/${AMBIENTE}/eventos/topico-arn")"
           } >> "$GITHUB_OUTPUT"
           echo "Cluster: $CLUSTER | Namespace: $NAMESPACE | Gateway: ${GATEWAY:-<ainda não criado>}"
@@ -184,6 +185,7 @@ jobs:
           set -euo pipefail
           kubectl -n "$NAMESPACE" create configmap oficina-infra \
             --from-literal=SQS_FILA_URL="${{ steps.infra.outputs.fila }}" \
+            --from-literal=SQS_DLQ_URL="${{ steps.infra.outputs.dlq }}" \
             --from-literal=SNS_TOPICO_ARN="${{ steps.infra.outputs.topico }}" \
             --dry-run=client -o yaml | kubectl apply -f -
 

@@ -1,5 +1,10 @@
-import { Entidade } from '#shared/entities/entidade'
+import { RaizAgregado } from '#shared/entities/raiz-agregado'
 import { RegraDeNegocioViolada } from '#shared/entities/erros'
+import {
+  CompensacaoDaSagaIniciada,
+  PrazoDaSagaVencido,
+  SagaEncerrada,
+} from '../eventos/eventos-da-saga.js'
 
 /** Estado da Saga (ADR 0008). */
 export enum EstadoDaSaga {
@@ -118,7 +123,7 @@ const motivoDe = (motivo: string | undefined | null, padrao: string) =>
  * desistir (orçamento gerado, pagamento confirmado, execução enfileirada) é
  * desfeito com a compensação correspondente.
  */
-export class SagaDaOrdem extends Entidade {
+export class SagaDaOrdem extends RaizAgregado {
   private _ordemServicoId: string
   private _estado: EstadoDaSaga
   private _passo: PassoDaSaga
@@ -274,6 +279,7 @@ export class SagaDaOrdem extends Entidade {
     this._compensacoes = []
     this.avancar(PassoDaSaga.ENCERRADA, agora, null)
     this.registrar(agora, 'ExecucaoFinalizada')
+    this.encerrar(agora)
     return true
   }
 
@@ -388,6 +394,16 @@ export class SagaDaOrdem extends Entidade {
    */
   prazoVencido(agora: Date): ComandoDaSaga[] {
     if (!this.venceuEm(agora)) return []
+    this.registrarEvento(
+      new PrazoDaSagaVencido(
+        this.id,
+        this._ordemServicoId,
+        this._passo,
+        this._estado,
+        agora.getTime() - this._prazoDoPasso!.getTime(),
+        agora
+      )
+    )
     if (this._estado === EstadoDaSaga.EM_ANDAMENTO) {
       return this.compensar(
         { motivo: `Sem resposta no passo ${this._passo}`, desfecho: 'CANCELADA' },
@@ -425,6 +441,7 @@ export class SagaDaOrdem extends Entidade {
     )
     this._prazoDoPasso = null
     this.registrar(agora, 'FalhaNaCompensacao', motivo)
+    this.encerrar(agora)
     return true
   }
 
@@ -441,6 +458,9 @@ export class SagaDaOrdem extends Entidade {
     this._motivo = limitar(falha.motivo)
     this._dados.desfecho = falha.desfecho
     this.registrar(agora, 'CompensacaoIniciada', this._motivo)
+    this.registrarEvento(
+      new CompensacaoDaSagaIniciada(this.id, this._ordemServicoId, this._passo, this._motivo, agora)
+    )
     return this.proximaCompensacao(agora)
   }
 
@@ -452,6 +472,7 @@ export class SagaDaOrdem extends Entidade {
       this._estado = EstadoDaSaga.COMPENSADA
       this.avancar(PassoDaSaga.ENCERRADA, agora, null)
       this.registrar(agora, 'SagaCompensada', this._dados.desfecho)
+      this.encerrar(agora)
       return []
     }
     this._dados.aguardando = proxima
@@ -507,6 +528,21 @@ export class SagaDaOrdem extends Entidade {
 
   private prazoDe(agora: Date, minutos: number): Date {
     return new Date(agora.getTime() + minutos * 60_000)
+  }
+
+  /** Estado final alcançado: registra a duração total da Saga para a telemetria. */
+  private encerrar(agora: Date) {
+    this.registrarEvento(
+      new SagaEncerrada(
+        this.id,
+        this._ordemServicoId,
+        this._estado,
+        this._dados.desfecho ?? null,
+        this._motivo ?? null,
+        agora.getTime() - this._criadaEm.getTime(),
+        agora
+      )
+    )
   }
 
   private registrar(agora: Date, evento: string, detalhe?: string) {
