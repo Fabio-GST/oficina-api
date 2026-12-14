@@ -190,6 +190,14 @@ dados (ER e justificativa do banco) fica no repositório do banco e é linkado a
 | [0004 — HPA por CPU e memória](./docs/adr/0004-hpa-por-cpu-e-memoria.md) | HPA 2–5 réplicas + Cluster Autoscaler no node group |
 | [0005 — Comunicação síncrona HTTP e eventos internos](./docs/adr/0005-comunicacao-sincrona-http-e-eventos-internos.md) | HTTP entre serviços, eventos de domínio dentro da aplicação, sem broker nesta fase |
 | [0006 — Migrações pertencem à aplicação](./docs/adr/0006-migracoes-pertencem-a-aplicacao.md) | Lucid + Job de migração no CD; o repo do banco provisiona e documenta |
+| [0007 — Divisão em três microsserviços](./docs/adr/0007-divisao-em-tres-microsservicos.md) | OS Service (MySQL), Billing Service (PostgreSQL) e Execução Service (DynamoDB) (Fase 4) |
+| [0008 — Saga orquestrada no OS Service](./docs/adr/0008-saga-orquestrada-no-os-service.md) | Orquestrador no OS Service, com passos, compensações e estado persistido |
+| [0009 — Mensageria com SNS e SQS](./docs/adr/0009-mensageria-com-sns-e-sqs.md) | Um tópico por ambiente, uma fila com DLQ por serviço; HTTP só para leituras |
+| [0010 — Outbox e consumidor idempotente](./docs/adr/0010-outbox-transacional-e-consumidor-idempotente.md) | Mensagem gravada na transação do agregado; consumo deduplicado pelo `id` |
+| [0011 — Pagamento na aprovação do orçamento](./docs/adr/0011-pagamento-na-aprovacao-do-orcamento.md) | Cobrança no Mercado Pago antes da execução; estorno como compensação |
+| [0012 — Lambda de CPF como componente do OS Service](./docs/adr/0012-lambda-de-cpf-como-componente-do-os-service.md) | Leitura restrita de `clientes`; os outros serviços não alcançam o banco |
+
+Os contratos das mensagens entre os serviços estão em [`docs/contratos`](./docs/contratos/README.md).
 
 ### Outros
 
