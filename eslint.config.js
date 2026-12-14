@@ -28,7 +28,7 @@ export default configApp(
      * Nos testes, `(await app.container.make(X)).executar()` é a forma direta de
      * resolver e usar um caso de uso; a regra existe para o código de produção.
      */
-    files: ['tests/**/*.ts'],
+    files: ['tests/**/*.ts', 'e2e/**/*.ts'],
     rules: { '@unicorn/no-await-expression-member': 'off' },
   },
   {

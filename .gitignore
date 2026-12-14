@@ -40,3 +40,6 @@ backend.hcl
 
 # Especificação OpenAPI gerada antes do build (npm run docs:gerar)
 swagger.json
+
+# Relatório dos cenários BDD (npm run test:bdd)
+e2e/relatorio/

@@ -38,7 +38,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-troque-este-segredo-em-producao}
       JWT_EXPIRES_IN: 1h
       # "memoria" roda o OS Service isolado (as mensagens ficam no outbox e não
-      # saem do processo); a Saga ponta a ponta com LocalStack é a etapa 6.
+      # saem do processo); a Saga ponta a ponta está em e2e/docker-compose.yml.
       MENSAGERIA_DRIVER: ${MENSAGERIA_DRIVER:-memoria}
       # "log" para dev; "email" exige as variáveis SMTP_* (ver .env.example).
       NOTIFICACAO_DRIVER: ${NOTIFICACAO_DRIVER:-log}

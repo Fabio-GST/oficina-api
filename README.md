@@ -370,7 +370,8 @@ docker compose up --build
 
 O serviço `app` executa, no boot: `migration:run` → `db:seed` → inicia o servidor. Com
 `MENSAGERIA_DRIVER=memoria` o serviço roda isolado: as mensagens ficam no outbox e não saem
-do processo. A Saga ponta a ponta com os três serviços e LocalStack é a etapa 6 do plano.
+do processo. Para rodar a Saga ponta a ponta com os três serviços e o LocalStack, veja
+[`e2e/README.md`](./e2e/README.md).
 
 ---
 
@@ -528,6 +529,15 @@ npm run test:ci -- unit integration     # só algumas suítes
 npm run coverage:sonar                  # cobertura (lcov) com gate de 99% de linhas
 ```
 
+**Saga ponta a ponta (BDD).** Os cenários em Gherkin de [`e2e/`](./e2e/README.md) rodam com
+Cucumber.js contra os três serviços reais e o LocalStack (SNS, SQS e DynamoDB). Cobrem o fluxo
+feliz, a recusa do orçamento, o estorno por falta de peça, a reentrega de uma mensagem e o
+Billing fora do ar:
+
+```bash
+npm run saga:subir && npm run test:bdd
+```
+
 **Cobertura atual: 99,6% das linhas** (232 testes), medida sobre o build compilado por
 `scripts/gerar-cobertura.mjs`.
 
@@ -599,6 +609,9 @@ O relatório de análise de vulnerabilidades (scan de dependências) está em
 | `npm run test:functional`  | Testes funcionais HTTP (SQLite) |
 | `npm run coverage:sonar` | Cobertura (lcov) para o SonarQube |
 | `npm run docs:gerar`     | Gera o `swagger.json` (OpenAPI)   |
+| `npm run saga:subir`     | Sobe os três serviços com LocalStack |
+| `npm run test:bdd`       | Cenários BDD da Saga ponta a ponta |
+| `npm run saga:descer`    | Derruba o ambiente da Saga        |
 | `npm run sonar`          | Roda o scanner do SonarQube       |
 | `node ace migration:run` | Aplica migrations                 |
 | `node ace db:seed`       | Popula dados iniciais             |
