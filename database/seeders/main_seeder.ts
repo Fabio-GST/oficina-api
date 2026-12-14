@@ -7,7 +7,7 @@ import ClienteModel from '#modulos/clientes/frameworks-drivers/models/cliente_mo
 export default class extends BaseSeeder {
   async run() {
     // Administrador inicial (credenciais para acesso às APIs administrativas).
-    await UsuarioModel.updateOrCreate(
+    await UsuarioModel.firstOrCreate(
       { email: 'admin@oficina.com' },
       {
         id: randomUUID(),
@@ -28,7 +28,7 @@ export default class extends BaseSeeder {
       { nome: 'Carlos Inativo', documento: '12345678909', email: null, ativo: false },
     ]
     for (const cliente of clientes) {
-      await ClienteModel.updateOrCreate(
+      await ClienteModel.firstOrCreate(
         { documento: cliente.documento },
         { id: randomUUID(), tipoDocumento: 'CPF', telefone: null, ...cliente }
       )
