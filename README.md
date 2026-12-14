@@ -217,10 +217,11 @@ Este repositório concentra a **documentação arquitetural** do projeto. O mode
 justificativa do banco) fica no repositório do banco e é linkado aqui. O enunciado da Fase 2 e
 o seu resumo continuam em [`docs/tech-challenge-fase-2.md`](./docs/tech-challenge-fase-2.md).
 
-### Arquitetura (Fase 3)
+### Arquitetura
 
 | Documento | Conteúdo |
 | --- | --- |
+| [**Visão geral da Fase 4**](./docs/arquitetura/visao-geral-fase-4.md) | Diagrama geral com os três microsserviços, bancos e mensageria; comunicação; Saga (caminho feliz e compensação); justificativa da divisão e das tecnologias |
 | [Diagrama de componentes](./docs/arquitetura/diagrama-de-componentes.md) | Visão de nuvem: API Gateway, Lambda, EKS, RDS, SSM/Secrets Manager, GitHub Actions e New Relic, por repositório |
 | [Diagramas de sequência](./docs/arquitetura/diagrama-de-sequencia.md) | Autenticação por CPF, uso do token no portal do cliente e abertura de Ordem de Serviço |
 | [Modelo de dados (ER)](https://github.com/Fabio-GST/oficina-infra-db/blob/main/docs/modelo-de-dados.md) | Justificativa formal do MySQL/RDS, diagrama ER, relacionamentos e ajustes propostos — no repo `oficina-infra-db` |
@@ -257,6 +258,7 @@ Os contratos das mensagens entre os serviços estão em [`docs/contratos`](./doc
 
 | Documento | Conteúdo |
 | --- | --- |
+| [Roteiro do vídeo da Fase 4](./docs/roteiro-video-fase-4.md) | Cena a cena (≤ 15 min): fluxo completo da OS, Saga com compensação, resiliência, deploy com testes, monitoramento e trace distribuído |
 | [Roteiro do vídeo da Fase 3](./docs/roteiro-video-fase-3.md) | Cena a cena (≤ 15 min) cobrindo autenticação, pipeline, deploy, APIs, dashboard, logs e traces |
 | [Mapa de Contexto](./docs/diagrama-de-contexto.md) | Eventos entre os bounded contexts |
 | [Documentação da Fase 1](./docs/documentacao-fase-1.md) | Documento de entrega: visão geral, Linguagem Ubíqua, fluxos DDD por contexto e relatório SonarQube |
@@ -278,6 +280,10 @@ arquivo gerado. Depois de mudar rotas, copie o `swagger.json` para `docs/openapi
 
 ## Vídeo demonstrativo
 
+- **Fase 4** (até 15 min — fluxo completo da OS pelos três serviços, Saga com falha e
+  compensação, deploy automatizado com testes, monitoramento e rastreamento distribuído):
+  _link a publicar após a gravação_ — roteiro em
+  [`docs/roteiro-video-fase-4.md`](./docs/roteiro-video-fase-4.md).
 - **Fase 3** (até 15 min — autenticação por CPF, pipeline, deploy, APIs protegidas, dashboard,
   logs e traces): **[assistir ao vídeo](https://drive.google.com/file/d/1RDWC32xFUaCeHpzbTpB_Rg1yz7Fi58Ie/view?usp=sharing)** — roteiro em
   [`docs/roteiro-video-fase-3.md`](./docs/roteiro-video-fase-3.md).
